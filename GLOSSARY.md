@@ -93,6 +93,13 @@ metadata, and custom catalog components. In these packages "profile" always mean
 never a user's profile (root `GLOSSARY.md`).
 _Avoid_: view protocol, client protocol (for the shared layer)
 
+**Schema form**:
+The inputs generated from a JSON Schema object's properties (`formFromSchema`), bound under a base
+data path, with what each input holds (`inputSchema`) and the conversions of a value to and from it
+(`toInput`, `fromInput`). The app places them in a surface of its own; the schema says what to ask,
+not how the surface looks around it.
+_Avoid_: auto form, generated surface (for the inputs alone), form (alone: a view type's A2UI form)
+
 **Client function**:
 A function of the A2UI profile that a renderer runs itself, on a Button's `functionCall`:
 `openFile` (open a file a surface names by its URI) and `uploadFile` (stage picked files for a

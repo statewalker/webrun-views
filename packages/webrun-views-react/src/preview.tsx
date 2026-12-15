@@ -2,9 +2,20 @@
 // preview of an opened file (a dialog with a download link). Previews are client-side and
 // sandboxed: see `previewKind`.
 
+import { DownloadIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { formatSize } from "./files.js";
 import type { SurfaceMirror } from "./mirror.js";
+import { Button, buttonVariants } from "./ui/button.js";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "./ui/card.js";
+import { cn } from "./ui/utils.js";
 
 /** Re-renders on this mirror's transfer changes of a surface. */
 function useTransfers(mirror: SurfaceMirror, surfaceId: string): void {
@@ -24,9 +35,13 @@ export function Transfers({ mirror, surfaceId }: { mirror: SurfaceMirror; surfac
   const list = mirror.transfers(surfaceId);
   if (!list.length) return null;
   return (
-    <ul className="sw-transfers" role="status">
+    <ul className="flex flex-col gap-1 text-xs text-muted-foreground" role="status">
       {list.map((t) => (
-        <li key={t.id} className={`sw-transfer sw-transfer-${t.status}`}>
+        <li
+          key={t.id}
+          data-status={t.status}
+          className={cn(t.status === "failed" && "text-destructive")}
+        >
           {t.kind === "open" ? "Opening" : "Uploading"} {t.name}
           {t.status === "running" ? "…" : t.status === "done" ? ": done" : `: ${t.error}`}
         </li>
@@ -136,6 +151,9 @@ function srcdoc(body: string): string {
 
 const MAX_TEXT = 2 * 1024 * 1024;
 
+/** A preview frame: a bordered box of a fixed height. */
+const FRAME = "h-80 w-full rounded-md border";
+
 /** A preview's body: an image in an `img` (no script runs in one), text, Markdown and JSON in a
  * sandboxed `srcdoc` frame, a PDF in a frame of the blob the app typed (browsers refuse PDFs in
  * sandboxed frames), and nothing else. */
@@ -147,11 +165,18 @@ export function PreviewBody(props: {
 }) {
   const { kind, url, text, name } = props;
   if (kind === "image")
-    return url ? <img className="sw-preview-image" src={url} alt={name} /> : null;
+    return url ? (
+      <img
+        className="max-h-[60vh] max-w-full rounded-md border object-contain"
+        src={url}
+        alt={name}
+      />
+    ) : null;
   if (kind === "pdf") {
-    return url ? <iframe className="sw-preview-frame" title={name} src={url} /> : null;
+    return url ? <iframe className={FRAME} title={name} src={url} /> : null;
   }
-  if (kind === "download") return <p className="sw-preview-none">No preview for this file.</p>;
+  if (kind === "download")
+    return <p className="text-sm text-muted-foreground">No preview for this file.</p>;
   if (text === undefined) return null;
   let body: string;
   if (kind === "markdown") body = renderMarkdown(text);
@@ -162,7 +187,7 @@ export function PreviewBody(props: {
     } catch {}
     body = `<pre>${escapeHtml(shown)}</pre>`;
   } else body = `<pre>${escapeHtml(text)}</pre>`;
-  return <iframe className="sw-preview-frame" title={name} sandbox="" srcDoc={srcdoc(body)} />;
+  return <iframe className={FRAME} title={name} sandbox="" srcDoc={srcdoc(body)} />;
 }
 
 /** An object URL for a blob, revoked when the blob changes or the component goes. */
@@ -249,26 +274,43 @@ export function FilePreview({ mirror, surfaceId }: { mirror: SurfaceMirror; surf
   const typedUrl = useObjectUrl(shown?.typed);
   if (!preview) return null;
   return (
-    <div className="sw-preview" role="dialog" aria-label={`Preview of ${preview.name}`}>
-      <header>
-        <strong>{preview.name}</strong> <span>{formatSize(preview.blob.size)}</span>
+    <Card role="dialog" aria-label={`Preview of ${preview.name}`}>
+      <CardHeader>
+        <CardTitle className="truncate">{preview.name}</CardTitle>
+        <CardDescription>{formatSize(preview.blob.size)}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {shown ? (
+          <PreviewBody
+            kind={shown.kind}
+            url={shown.dataUrl ?? typedUrl}
+            text={shown.text}
+            name={preview.name}
+          />
+        ) : null}
+      </CardContent>
+      <CardFooter className="gap-2">
         {downloadUrl ? (
-          <a href={downloadUrl} download={preview.name}>
+          <a
+            data-slot="button"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+            href={downloadUrl}
+            download={preview.name}
+          >
+            <DownloadIcon data-icon="inline-start" />
             Download
           </a>
         ) : null}
-        <button type="button" onClick={() => mirror.closePreview(surfaceId)}>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={() => mirror.closePreview(surfaceId)}
+        >
+          <XIcon data-icon="inline-start" />
           Close
-        </button>
-      </header>
-      {shown ? (
-        <PreviewBody
-          kind={shown.kind}
-          url={shown.dataUrl ?? typedUrl}
-          text={shown.text}
-          name={preview.name}
-        />
-      ) : null}
-    </div>
+        </Button>
+      </CardFooter>
+    </Card>
   );
 }

@@ -1,0 +1,2 @@
+/* The shadcn CLI's stylesheet (components.json `tailwind.css`): the CLI writes theme variables
+   here when a component asks for them. Apps keep their own theme and Tailwind entry. */

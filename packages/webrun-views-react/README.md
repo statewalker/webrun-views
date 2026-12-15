@@ -2,12 +2,29 @@
 
 A React renderer of the surfaces a `@statewalker/webrun-views` client stub shows, on
 `@a2ui/web_core` 1.0 (the v1_0 `MessageProcessor` and `NodeResolver`), with a component registry
-apps extend. Decided in statewalker-root's ADRs `ui-objects-and-shared-views` and
+apps extend. It draws with shadcn/ui on Tailwind v4, as the FSM debugger does. Decided in statewalker-root's ADRs `ui-objects-and-shared-views` and
 `a2ui-profile-the-one-wire`; the terms are in this repository's `GLOSSARY.md`.
 
 ```sh
 pnpm add @statewalker/webrun-views-react
 ```
+
+## Styles
+
+The components are shadcn/ui's (new-york, Radix), added as source under `src/ui` with the shadcn
+CLI (`components.json`; `pnpm dlx shadcn@latest add <name>` in this package, imports then made
+relative). They use shadcn's semantic tokens only (`bg-primary`, `text-muted-foreground`), so the
+app gives the theme. An app on Tailwind v4 with a shadcn/ui theme adds the renderer's sources to
+Tailwind's, so the utilities its components use are generated (the path is relative to the app's
+stylesheet):
+
+```css
+@import "tailwindcss";
+@source "../node_modules/@statewalker/webrun-views-react/src";
+```
+
+A surface's outer Card draws as a card; inside `PanelSurfaces` (a debugger region, an explorer
+column) it draws flat, so a panel never shows a card in a card.
 
 ## Usage
 
@@ -104,13 +121,15 @@ const files: FileFunctions = {
 
 ## API
 
-- `ViewsSurfaces` — every surface of a client stub (or of a given `mirror`), in arrival order.
+- `ViewsSurfaces` — every surface of a client stub (or of a given `mirror`), in arrival order;
+  `empty` replaces its empty state ("No views yet"; `null`: nothing).
 - `ViewsSurface` — one surface of a mirror.
 - `useSurfaceMirror(client, { registry, components })` — a mirror for a component's lifetime.
 - `SurfaceMirror` — the client stub's surfaces in web_core (`errors`: what web_core refused;
   `transfers`, `preview`, `closePreview`, `openFile`, `uploadFile` for files).
 - `FileFunctions`, `OpenedFile`, `UploadRequest`, `Transfers`, `FilePreview`, `PreviewBody`,
   `previewKind`, `renderMarkdown`, `accepts`, `formatSize`, `browserPickFiles` — files.
+- `PanelSurfaces`, `CardChrome` — surfaces drawn flat inside a panel.
 - `ComponentRegistry`, `createRegistry(extra)`, `basicComponents` — the components by type;
   `registerComponent(type, component, schema?)`, `register(catalog)`, `extend(catalog)`.
 - `ComponentProps` — what a registered component gets: resolved `props`, `node`, `client`,

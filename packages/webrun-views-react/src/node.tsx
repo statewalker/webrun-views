@@ -24,6 +24,7 @@ import {
 } from "react";
 import type { SurfaceMirror } from "./mirror.js";
 import type { ComponentRegistry } from "./registry.js";
+import { Alert, AlertDescription } from "./ui/alert.js";
 
 export interface SurfaceContext {
   mirror: SurfaceMirror;
@@ -103,9 +104,9 @@ export const childNodes = (children: unknown): ReactNode =>
 /** What renders a type nobody registered: visible, never a crash. */
 export function Fallback({ node }: { node: ComponentNode }) {
   return (
-    <div className="sw-unknown" role="note" data-component={node.componentId}>
-      Unsupported component: {node.type}
-    </div>
+    <Alert role="note" data-component={node.componentId}>
+      <AlertDescription>Unsupported component: {node.type}</AlertDescription>
+    </Alert>
   );
 }
 

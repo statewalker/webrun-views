@@ -1,5 +1,5 @@
 export { BASIC_COMPONENT_TYPES, bindable, type ComponentSchema, viewsCatalog } from "./catalog.js";
-export { basicComponents, createRegistry } from "./components.js";
+export { basicComponents, CardChrome, createRegistry, PanelSurfaces } from "./components.js";
 export {
   accepts,
   browserPickFiles,

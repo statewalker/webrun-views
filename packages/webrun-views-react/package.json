@@ -42,7 +42,12 @@
   },
   "dependencies": {
     "@a2ui/web_core": "catalog:",
-    "@statewalker/webrun-views": "workspace:^"
+    "@statewalker/webrun-views": "workspace:^",
+    "class-variance-authority": "catalog:",
+    "clsx": "catalog:",
+    "lucide-react": "catalog:",
+    "radix-ui": "catalog:",
+    "tailwind-merge": "catalog:"
   },
   "peerDependencies": {
     "react": "catalog:peers"

@@ -5,6 +5,8 @@
 import type { FieldSchema } from "../objects/schema.js";
 import {
   type A2uiComponent,
+  type Bound,
+  type ButtonVariant,
   bind,
   type DataBinding,
   type FunctionCall,
@@ -32,12 +34,27 @@ const c = (componentId: string, component: string, props: Props): A2uiComponent 
   ...props,
 });
 
+/** A container's children: component ids, or a template drawn once per item of the array at
+ * `path` (its bindings relative to the item). */
+export type Children = string[] | { componentId: string; path: string };
+
+const children = (list: Children) =>
+  Array.isArray(list) ? list.map(id) : { ...list, componentId: id(list.componentId) };
+
 export const ui = {
   id,
+  /** Any component by type, an app's own included (a TreeRow, a map). */
+  component: (componentId: string, type: string, props: Props = {}) => c(componentId, type, props),
   card: (cardId: string, child: string) => c(cardId, "Card", { child: id(child) }),
-  column: (columnId: string, children: string[]) =>
-    c(columnId, "Column", { children: children.map(id) }),
-  row: (rowId: string, children: string[]) => c(rowId, "Row", { children: children.map(id) }),
+  /** A Column; `props` are its layout (`align`, `justify`). */
+  column: (columnId: string, list: Children, props: Props = {}) =>
+    c(columnId, "Column", { children: children(list), ...props }),
+  /** A Row; `props` are its layout (`align`, `justify`). */
+  row: (rowId: string, list: Children, props: Props = {}) =>
+    c(rowId, "Row", { children: children(list), ...props }),
+  divider: (dividerId: string) => c(dividerId, "Divider", {}),
+  image: (imageId: string, url: Bound<string>, props: Props = {}) =>
+    c(imageId, "Image", { url, ...props }),
   /** Text is Markdown in A2UI 1.0 (headings with `##`). */
   text: (textId: string, text: string | DataBinding | FunctionCall, props: Props = {}) =>
     c(textId, "Text", { text, ...props }),
@@ -95,15 +112,24 @@ export const ui = {
   /** A CheckBox bound to a boolean field. */
   checkBox: (boxId: string, path: string, label: string) =>
     c(boxId, "CheckBox", { label, value: bind(path) }),
-  /** A Button and its label (two components); its event carries the object version it was
-   * pressed on, as `base`. */
-  button: (buttonId: string, label: string, event: string, opts: { primary?: boolean } = {}) => {
+  /** An A2UI action running `event` with `context` (an app component's `action`). */
+  action: (event: string, context: Props = {}) => ({ event: { name: event, context } }),
+  /** A Button and its label (two components); its event carries `context` and, unless `base` is
+   * false, the object version it was pressed on, as `base` (a view object's action checks it). */
+  button: (
+    buttonId: string,
+    label: Bound<string>,
+    event: string,
+    opts: { primary?: boolean; variant?: ButtonVariant; context?: Props; base?: boolean } = {},
+  ) => {
     const labelId = id(`${id(buttonId)}Label`);
+    const context =
+      opts.base === false ? { ...opts.context } : { ...opts.context, base: bind(VERSION_PATH) };
     return [
       c(buttonId, "Button", {
         child: labelId,
-        variant: opts.primary ? "primary" : "default",
-        action: { event: { name: event, context: { base: bind(VERSION_PATH) } } },
+        variant: opts.variant ?? (opts.primary ? "primary" : "default"),
+        action: ui.action(event, context),
       }),
       c(labelId, "Text", { text: label }),
     ];

@@ -2,7 +2,7 @@
 
 A React renderer of the surfaces a `@statewalker/webrun-views` client stub shows, on
 `@a2ui/web_core` 1.0 (the v1_0 `MessageProcessor` and `NodeResolver`), with a component registry
-apps extend. Decided in statewalker-root's ADRs `ui-objects-and-webrun-views` and
+apps extend. Decided in statewalker-root's ADRs `ui-objects-and-shared-views` and
 `a2ui-profile-the-one-wire`; the terms are in this repository's `GLOSSARY.md`.
 
 ```sh

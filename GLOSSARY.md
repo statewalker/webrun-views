@@ -5,7 +5,7 @@ Terms of the views libraries. Ecosystem-wide terms live in statewalker-root's `G
 ## Views (`@statewalker/webrun-views`)
 
 The UI layer every app shares, whatever it runs on: decided in statewalker-root's ADRs
-`ui-objects-and-webrun-views` and `a2ui-profile-the-one-wire`. It depends on no engine, platform or
+`ui-objects-and-shared-views` and `a2ui-profile-the-one-wire`. It depends on no engine, platform or
 renderer.
 
 **View object**:

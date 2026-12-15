@@ -2,7 +2,7 @@
 
 View objects an app publishes, served to every subscriber (a renderer, a CLI, an agent) as A2UI
 surfaces through the statewalker A2UI profile. Subscribers never see the objects: one object is one
-surface. Decided in statewalker-root's ADRs `ui-objects-and-webrun-views` and
+surface. Decided in statewalker-root's ADRs `ui-objects-and-shared-views` and
 `a2ui-profile-the-one-wire`; the terms are in this repository's `GLOSSARY.md`.
 
 ```sh

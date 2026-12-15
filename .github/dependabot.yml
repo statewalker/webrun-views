@@ -1,0 +1,36 @@
+# Dependabot version updates: weekly pull requests, checked by CI and merged through the merge gate
+# (statewalker-root docs/process/merging.md).
+version: 2
+updates:
+  # Dependencies, pnpm catalogs included. A version that still fits its range only moves the
+  # lockfile; one outside it (a major, or a minor below 1.0) rewrites the range.
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Paris
+    versioning-strategy: increase-if-necessary
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 10
+    groups:
+      # Internal packages are normally updated automatically right after a CI publish
+      # (statewalker-root#15); this group catches whatever that missed.
+      statewalker:
+        patterns: ["@statewalker/*"]
+      external-minor-patch:
+        patterns: ["*"]
+        exclude-patterns: ["@statewalker/*"]
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Paris
+    groups:
+      actions:
+        patterns: ["*"]

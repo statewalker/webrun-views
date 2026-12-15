@@ -1,9 +1,8 @@
 // What a surface shows of this client's file transfers: a status line per transfer, and the
-// preview of an opened file (a dialog with a download link). Previews are client-side and
+// preview of an opened file (a dialog with a download link), each drawn by the registry's chrome. Previews are client-side and
 // sandboxed: see `previewKind`.
 
 import { useEffect, useState } from "react";
-import { formatSize } from "./files.js";
 import type { SurfaceMirror } from "./mirror.js";
 
 /** Re-renders on this mirror's transfer changes of a surface. */
@@ -18,21 +17,14 @@ function useTransfers(mirror: SurfaceMirror, surfaceId: string): void {
   );
 }
 
-/** This client's transfers on a surface: running, and how the last ones ended. */
+/** This client's transfers on a surface: running, and how the last ones ended, drawn by the
+ * registry's chrome (`Transfers`). */
 export function Transfers({ mirror, surfaceId }: { mirror: SurfaceMirror; surfaceId: string }) {
   useTransfers(mirror, surfaceId);
   const list = mirror.transfers(surfaceId);
   if (!list.length) return null;
-  return (
-    <ul className="sw-transfers" role="status">
-      {list.map((t) => (
-        <li key={t.id} className={`sw-transfer sw-transfer-${t.status}`}>
-          {t.kind === "open" ? "Opening" : "Uploading"} {t.name}
-          {t.status === "running" ? "…" : t.status === "done" ? ": done" : `: ${t.error}`}
-        </li>
-      ))}
-    </ul>
-  );
+  const Part = mirror.registry.chrome.Transfers;
+  return <Part transfers={list} />;
 }
 
 /** How a file is previewed: the app's choice from an allowlist by extension, never the type the
@@ -144,14 +136,19 @@ export function PreviewBody(props: {
   url: string | undefined;
   text: string | undefined;
   name: string;
+  /** The class of the element drawn (default: `sw-preview-image`, `sw-preview-frame` or
+   * `sw-preview-none`). */
+  className?: string;
 }) {
-  const { kind, url, text, name } = props;
+  const { kind, url, text, name, className } = props;
   if (kind === "image")
-    return url ? <img className="sw-preview-image" src={url} alt={name} /> : null;
+    return url ? <img className={className ?? "sw-preview-image"} src={url} alt={name} /> : null;
+  const frame = className ?? "sw-preview-frame";
   if (kind === "pdf") {
-    return url ? <iframe className="sw-preview-frame" title={name} src={url} /> : null;
+    return url ? <iframe className={frame} title={name} src={url} /> : null;
   }
-  if (kind === "download") return <p className="sw-preview-none">No preview for this file.</p>;
+  if (kind === "download")
+    return <p className={className ?? "sw-preview-none"}>No preview for this file.</p>;
   if (text === undefined) return null;
   let body: string;
   if (kind === "markdown") body = renderMarkdown(text);
@@ -162,7 +159,7 @@ export function PreviewBody(props: {
     } catch {}
     body = `<pre>${escapeHtml(shown)}</pre>`;
   } else body = `<pre>${escapeHtml(text)}</pre>`;
-  return <iframe className="sw-preview-frame" title={name} sandbox="" srcDoc={srcdoc(body)} />;
+  return <iframe className={frame} title={name} sandbox="" srcDoc={srcdoc(body)} />;
 }
 
 /** An object URL for a blob, revoked when the blob changes or the component goes. */
@@ -240,7 +237,8 @@ function useShown(preview: { name: string; type: string; blob: Blob } | undefine
 }
 
 /** The file opened on a surface: its name, size, a download link (an `application/octet-stream`
- * blob: opened in a new tab it never renders) and its preview. */
+ * blob: opened in a new tab it never renders) and its preview, drawn by the registry's chrome
+ * (`Preview`). */
 export function FilePreview({ mirror, surfaceId }: { mirror: SurfaceMirror; surfaceId: string }) {
   useTransfers(mirror, surfaceId);
   const preview = mirror.preview(surfaceId);
@@ -248,27 +246,16 @@ export function FilePreview({ mirror, surfaceId }: { mirror: SurfaceMirror; surf
   const downloadUrl = useObjectUrl(shown?.download);
   const typedUrl = useObjectUrl(shown?.typed);
   if (!preview) return null;
+  const Part = mirror.registry.chrome.Preview;
   return (
-    <div className="sw-preview" role="dialog" aria-label={`Preview of ${preview.name}`}>
-      <header>
-        <strong>{preview.name}</strong> <span>{formatSize(preview.blob.size)}</span>
-        {downloadUrl ? (
-          <a href={downloadUrl} download={preview.name}>
-            Download
-          </a>
-        ) : null}
-        <button type="button" onClick={() => mirror.closePreview(surfaceId)}>
-          Close
-        </button>
-      </header>
-      {shown ? (
-        <PreviewBody
-          kind={shown.kind}
-          url={shown.dataUrl ?? typedUrl}
-          text={shown.text}
-          name={preview.name}
-        />
-      ) : null}
-    </div>
+    <Part
+      name={preview.name}
+      size={preview.blob.size}
+      downloadUrl={downloadUrl}
+      close={() => mirror.closePreview(surfaceId)}
+      body={
+        shown ? { kind: shown.kind, url: shown.dataUrl ?? typedUrl, text: shown.text } : undefined
+      }
+    />
   );
 }

@@ -2,7 +2,7 @@
 
 import { NodeResolver, type SurfaceModel } from "@a2ui/web_core";
 import type { ClientStub } from "@statewalker/webrun-views";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { createRegistry } from "./components.js";
 import type { FileFunctions } from "./files.js";
 import { SurfaceMirror } from "./mirror.js";
@@ -17,6 +17,12 @@ export interface SurfacesOptions {
   components?: ComponentMap;
   /** The host's file functions, for the profile's openFile and uploadFile (read once). */
   files?: FileFunctions;
+}
+
+/** What one list shows while there is no surface, over the registry's chrome (`Empty`): an
+ * element, or `null` for nothing. */
+export interface EmptyOption {
+  empty?: ReactNode;
 }
 
 /** A mirror of a client stub's surfaces in web_core, for as long as the calling component is
@@ -55,33 +61,44 @@ function useSurfaceIds(mirror: SurfaceMirror | undefined): string[] {
   return mirror?.surfaceIds() ?? [];
 }
 
-export type ViewsSurfacesProps =
-  | (SurfacesOptions & { client: ClientStub; mirror?: undefined })
-  | { mirror: SurfaceMirror; client?: undefined };
+export type ViewsSurfacesProps = EmptyOption &
+  (
+    | (SurfacesOptions & { client: ClientStub; mirror?: undefined })
+    | { mirror: SurfaceMirror; client?: undefined }
+  );
 
 /** Every surface a client stub shows, in arrival order: through a mirror of its own, or through
  * the mirror given (whose owner disposes it). */
 export function ViewsSurfaces(props: ViewsSurfacesProps) {
   return props.mirror ? (
-    <SurfaceList mirror={props.mirror} />
+    <SurfaceList mirror={props.mirror} empty={props.empty} />
   ) : (
     <OwnMirror
       client={props.client}
       registry={props.registry}
       components={props.components}
       files={props.files}
+      empty={props.empty}
     />
   );
 }
 
-function OwnMirror({ client, ...options }: SurfacesOptions & { client: ClientStub }) {
+function OwnMirror({
+  client,
+  empty,
+  ...options
+}: SurfacesOptions & EmptyOption & { client: ClientStub }) {
   const mirror = useSurfaceMirror(client, options);
-  return mirror ? <SurfaceList mirror={mirror} /> : null;
+  return mirror ? <SurfaceList mirror={mirror} empty={empty} /> : null;
 }
 
-function SurfaceList({ mirror }: { mirror: SurfaceMirror }) {
+function SurfaceList({ mirror, empty }: { mirror: SurfaceMirror } & EmptyOption) {
   const ids = useSurfaceIds(mirror);
-  if (!ids.length) return <div className="sw-empty">No views yet</div>;
+  if (!ids.length) {
+    if (empty !== undefined) return <>{empty}</>;
+    const Empty = mirror.registry.chrome.Empty;
+    return <Empty />;
+  }
   return (
     <>
       {ids.map((id) => (
@@ -104,35 +121,30 @@ function SurfaceView({ mirror, surface }: { mirror: SurfaceMirror; surface: Surf
   useEffect(() => () => resolver.dispose(), [resolver]);
   const root = useSignal(resolver.rootNode);
   const { client, registry } = mirror;
+  const Frame = registry.chrome.Surface;
   return (
     <SurfaceCtx.Provider value={{ mirror, client, surfaceId: surface.id, registry }}>
-      <section className="sw-surface" data-surface={surface.id}>
+      <Frame surfaceId={surface.id}>
         {root ? <RootNode node={root} /> : null}
         <Refusal mirror={mirror} surfaceId={surface.id} />
         <Transfers mirror={mirror} surfaceId={surface.id} />
         <FilePreview mirror={mirror} surfaceId={surface.id} />
-      </section>
+      </Frame>
     </SurfaceCtx.Provider>
   );
 }
 
 /** The last of this client's writes the server refused on a surface (only the writer learns of
- * it), until a later write there is accepted or it is dismissed. */
+ * it), until a later write there is accepted or it is dismissed; drawn by the registry's chrome
+ * (`Refusal`). */
 function Refusal({ mirror, surfaceId }: { mirror: SurfaceMirror; surfaceId: string }) {
   useClientChanges(mirror.client, surfaceId);
   useOutcomes(mirror, surfaceId);
   const last = mirror.refusal(surfaceId);
   const [dismissed, setDismissed] = useState<unknown>();
   if (!last || dismissed === last) return null;
-  return (
-    <div className="sw-refusal" role="alert">
-      Write to {last.path} refused: {last.refusal}
-      {last.detail ? ` (${last.detail})` : ""}
-      <button type="button" onClick={() => setDismissed(last)}>
-        Dismiss
-      </button>
-    </div>
-  );
+  const Part = mirror.registry.chrome.Refusal;
+  return <Part refusal={last} dismiss={() => setDismissed(last)} />;
 }
 
 const keys = new WeakMap<SurfaceModel, number>();

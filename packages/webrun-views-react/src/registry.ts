@@ -1,12 +1,14 @@
 // The component registry: the React component that renders each A2UI component type. The basic
 // ones (Card, Column, Row, Text, TextField, ChoicePicker, CheckBox, Button) come with the renderer; an app adds its own
 // (a map, an editor) with `registerComponent`, or passes them as a catalog object. A type with no
-// component renders a visible fallback.
+// component renders a visible fallback. The registry also holds the chrome, the renderer's own
+// parts around the components, which an app draws in its own look with `registerChrome`.
 
 import type { Catalog, ComponentApi, ComponentNode, FunctionImplementation } from "@a2ui/web_core";
 import type { ClientStub, WriteOutcome } from "@statewalker/webrun-views";
 import type { ComponentType } from "react";
 import { BASIC_COMPONENT_TYPES, type ComponentSchema, viewsCatalog } from "./catalog.js";
+import { type Chrome, plainChrome } from "./chrome.js";
 
 /** What a registered component gets. */
 export interface ComponentProps {
@@ -47,9 +49,22 @@ const entryOf = (v: ComponentRenderer | ComponentEntry): ComponentEntry =>
 
 export class ComponentRegistry {
   private readonly entries = new Map<string, ComponentEntry>();
+  private parts: Chrome = plainChrome;
 
   constructor(catalog: ComponentMap = {}) {
     this.register(catalog);
+  }
+
+  /** The renderer's own parts around the components (the plain ones until replaced). */
+  get chrome(): Readonly<Chrome> {
+    return this.parts;
+  }
+
+  /** Replaces the parts given of the chrome; the others stay. */
+  registerChrome(parts: Partial<Chrome>): this {
+    const given = Object.fromEntries(Object.entries(parts).filter(([, v]) => v !== undefined));
+    this.parts = { ...this.parts, ...given };
+    return this;
   }
 
   /** Registers (or replaces) the component of a type. */
@@ -76,9 +91,11 @@ export class ComponentRegistry {
     return [...this.entries.keys()];
   }
 
-  /** A registry with these components and `extra` over them. */
+  /** A registry with these components and chrome, and `extra` over them. */
   extend(extra: ComponentMap = {}): ComponentRegistry {
-    return new ComponentRegistry(Object.fromEntries(this.entries)).register(extra);
+    return new ComponentRegistry(Object.fromEntries(this.entries))
+      .registerChrome(this.parts)
+      .register(extra);
   }
 
   /** The web_core catalog for these components: the basic catalog, the registered schemas, and

@@ -100,15 +100,6 @@ export const childNodes = (children: unknown): ReactNode =>
       ))
     : null;
 
-/** What renders a type nobody registered: visible, never a crash. */
-export function Fallback({ node }: { node: ComponentNode }) {
-  return (
-    <div className="sw-unknown" role="note" data-component={node.componentId}>
-      Unsupported component: {node.type}
-    </div>
-  );
-}
-
 function ResolvedNode({ node }: { node: ComponentNode }) {
   const ctx = useContext(SurfaceCtx);
   const raw = useSignal(node.props);
@@ -116,7 +107,10 @@ function ResolvedNode({ node }: { node: ComponentNode }) {
   if (!ctx) return null;
   if (node.state === "pending") return <span data-a2ui-pending={node.componentId} />;
   const Impl = node.state === "resolved" ? ctx.registry.get(node.type) : undefined;
-  if (!Impl) return <Fallback node={node} />;
+  if (!Impl) {
+    const Unsupported = ctx.registry.chrome.Unsupported;
+    return <Unsupported node={node} />;
+  }
   const { client, mirror, surfaceId } = ctx;
   const hints = (meta?.extensions?.[PROFILE_KEY] as Record<string, unknown> | undefined) ?? {};
   const readOnly = hints.readOnly === true;

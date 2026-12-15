@@ -1,4 +1,11 @@
 export { BASIC_COMPONENT_TYPES, bindable, type ComponentSchema, viewsCatalog } from "./catalog.js";
+export {
+  type Chrome,
+  Fallback,
+  type PreviewContent,
+  type PreviewProps,
+  plainChrome,
+} from "./chrome.js";
 export { basicComponents, createRegistry } from "./components.js";
 export {
   accepts,
@@ -19,7 +26,6 @@ export {
 export {
   A2uiNode,
   childNodes,
-  Fallback,
   useClientChanges,
   useOutcomes,
   useSignal,
@@ -40,6 +46,7 @@ export {
   type ComponentRenderer,
 } from "./registry.js";
 export {
+  type EmptyOption,
   type SurfacesOptions,
   useSurfaceMirror,
   ViewsSurface,

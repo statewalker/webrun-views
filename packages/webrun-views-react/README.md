@@ -69,6 +69,28 @@ const registry = createRegistry().registerComponent("Gauge", Gauge, {
 - The registry is read once, when a mirror is created: register an app's components before
   rendering.
 
+## Chrome: the renderer's own parts
+
+What no A2UI component draws is the registry's **chrome**: the list's empty state, a surface's
+frame, a refused write, a component type nobody registered, the transfers and an opened file's
+preview. The plain parts (`plainChrome`) carry `sw-*` classes for a stylesheet; an app draws them
+in its own look as it registers its components:
+
+```tsx
+const registry = createRegistry(myComponents).registerChrome({
+  Empty: () => <MyEmpty>No views yet</MyEmpty>,
+  Refusal: ({ refusal, dismiss }) => <MyAlert onClose={dismiss}>{refusal.path}: {refusal.refusal}</MyAlert>,
+  Preview: ({ name, close, body }) => (
+    <MyDialog title={name} onClose={close}>
+      {body ? <PreviewBody {...body} name={name} className="my-frame" /> : null}
+    </MyDialog>
+  ),
+});
+```
+
+The parts not given stay as they were; `extend` keeps the chrome. One list can replace the empty
+state with `<ViewsSurfaces empty={…} />` (`null`: nothing).
+
 ## Files: openFile and uploadFile
 
 A Button whose action is `{ functionCall: { call: "openFile", args: { uri } } }` or `{ call:
@@ -104,7 +126,8 @@ const files: FileFunctions = {
 
 ## API
 
-- `ViewsSurfaces` — every surface of a client stub (or of a given `mirror`), in arrival order.
+- `ViewsSurfaces` — every surface of a client stub (or of a given `mirror`), in arrival order;
+  `empty` replaces the empty state for this list.
 - `ViewsSurface` — one surface of a mirror.
 - `useSurfaceMirror(client, { registry, components })` — a mirror for a component's lifetime.
 - `SurfaceMirror` — the client stub's surfaces in web_core (`errors`: what web_core refused;
@@ -112,7 +135,11 @@ const files: FileFunctions = {
 - `FileFunctions`, `OpenedFile`, `UploadRequest`, `Transfers`, `FilePreview`, `PreviewBody`,
   `previewKind`, `renderMarkdown`, `accepts`, `formatSize`, `browserPickFiles` — files.
 - `ComponentRegistry`, `createRegistry(extra)`, `basicComponents` — the components by type;
-  `registerComponent(type, component, schema?)`, `register(catalog)`, `extend(catalog)`.
+  `registerComponent(type, component, schema?)`, `register(catalog)`, `extend(catalog)`;
+  `chrome` and `registerChrome(parts)`.
+- `Chrome`, `plainChrome`, `PreviewProps`, `PreviewContent` — the renderer's own parts
+  (`Empty`, `Surface`, `Refusal`, `Unsupported`, `Transfers`, `Preview`); `Fallback` is the plain
+  `Unsupported`.
 - `ComponentProps` — what a registered component gets: resolved `props`, `node`, `client`,
   `surfaceId`, `hints` (`sw_views` metadata), `readOnly`, `pathOf(prop)`, `write(prop, value)`.
 - `A2uiNode`, `childNodes`, `Fallback`, `useSignal`, `useClientChanges`, `useOutcomes` — for an app's

@@ -79,7 +79,11 @@ in its own look as it registers its components:
 ```tsx
 const registry = createRegistry(myComponents).registerChrome({
   Empty: () => <MyEmpty>No views yet</MyEmpty>,
-  Refusal: ({ refusal, dismiss }) => <MyAlert onClose={dismiss}>{refusal.path}: {refusal.refusal}</MyAlert>,
+  Refusal: ({ refusal, dismiss }) => (
+    <MyAlert onClose={dismiss}>
+      {refusal.path}: {refusal.refusal}
+    </MyAlert>
+  ),
   Preview: ({ name, close, body }) => (
     <MyDialog title={name} onClose={close}>
       {body ? <PreviewBody {...body} name={name} className="my-frame" /> : null}
@@ -141,7 +145,7 @@ const files: FileFunctions = {
   (`Empty`, `Surface`, `Refusal`, `Unsupported`, `Transfers`, `Preview`); `Fallback` is the plain
   `Unsupported`.
 - `ComponentProps` — what a registered component gets: resolved `props`, `node`, `client`,
-  `surfaceId`, `hints` (`sw_views` metadata), `readOnly`, `pathOf(prop)`, `write(prop, value)`.
+  `mirror`, `surfaceId`, `hints` (`sw_views` metadata), `readOnly`, `pathOf(prop)`, `write(prop, value)`.
 - `A2uiNode`, `childNodes`, `Fallback`, `useSignal`, `useClientChanges`, `useOutcomes` — for an app's
   containers and widgets.
 - `viewsCatalog(extra)`, `bindable(schema)`, `BASIC_COMPONENT_TYPES` — the web_core catalog.

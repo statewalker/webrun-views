@@ -124,6 +124,7 @@ function ResolvedNode({ node }: { node: ComponentNode }) {
       props={props}
       node={node}
       client={client}
+      mirror={mirror}
       surfaceId={surfaceId}
       hints={hints}
       readOnly={readOnly}

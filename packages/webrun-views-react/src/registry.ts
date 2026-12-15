@@ -9,6 +9,7 @@ import type { ClientStub, WriteOutcome } from "@statewalker/webrun-views";
 import type { ComponentType } from "react";
 import { BASIC_COMPONENT_TYPES, type ComponentSchema, viewsCatalog } from "./catalog.js";
 import { type Chrome, plainChrome } from "./chrome.js";
+import type { SurfaceMirror } from "./mirror.js";
 
 /** What a registered component gets. */
 export interface ComponentProps {
@@ -18,6 +19,9 @@ export interface ComponentProps {
   /** The resolved node (its `componentId`, `type`, raw signals). */
   node: ComponentNode;
   client: ClientStub;
+  /** The mirror the surface is drawn from: its run outcomes (`useOutcomes`), transfers and
+   * refusals, for an app's own drawing of a basic component. */
+  mirror: SurfaceMirror;
   surfaceId: string;
   /** The component's `metadata.extensions.sw_views` (`readOnly`, `tone`). */
   hints: Record<string, unknown>;

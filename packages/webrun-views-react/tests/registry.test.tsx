@@ -78,4 +78,22 @@ describe("the component registry", () => {
     expect(screen.getByText("Unsupported component: Mystery")).toBeTruthy();
     expect(mirror.errors).toEqual([]);
   });
+
+  it("gives a registered component the mirror of its surface, so an app can redraw a basic one", async () => {
+    const { connect, settle } = setup(gaugeHub());
+    const { client } = connect("a");
+    const seen: unknown[] = [];
+    function Probe({ mirror, surfaceId }: ComponentProps) {
+      seen.push(mirror);
+      return (
+        <output aria-label="probe">{mirror.surfaceIds().includes(surfaceId) ? "in" : "out"}</output>
+      );
+    }
+    const registry = createRegistry().registerComponent("Gauge", Probe, gaugeSchema);
+    const mirror = new SurfaceMirror(client, registry);
+    render(<ViewsSurfaces mirror={mirror} />);
+    await settle();
+    expect(screen.getByLabelText("probe").textContent).toBe("in");
+    expect(seen.every((m) => m === mirror)).toBe(true);
+  });
 });

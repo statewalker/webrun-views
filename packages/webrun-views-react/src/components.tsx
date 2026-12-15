@@ -3,8 +3,8 @@
 
 import { ResolvedBinding } from "@a2ui/web_core";
 import { type ActionStatus, actionStatusPath, type JsonObject } from "@statewalker/webrun-views";
-import { createElement, Fragment, type ReactNode, useContext, useId } from "react";
-import { A2uiNode, childNodes, SurfaceCtx, useClientChanges, useOutcomes } from "./node.js";
+import { createElement, Fragment, type ReactNode, useId } from "react";
+import { A2uiNode, childNodes, useClientChanges, useOutcomes } from "./node.js";
 import { type ComponentMap, type ComponentProps, ComponentRegistry } from "./registry.js";
 
 const str = (v: unknown) =>
@@ -93,9 +93,8 @@ const getAt = (model: JsonObject, path: string): unknown =>
  * (the version shown, as `base`) and hands it to the client stub. While the run is out it shows
  * busy; a failed run shows its error to the runner, and so does a run interrupted by a reconnection
  * (its outcome is unknown). */
-function Button({ props, node, client, surfaceId }: ComponentProps) {
+function Button({ props, node, client, mirror, surfaceId }: ComponentProps) {
   useClientChanges(client, surfaceId);
-  const mirror = useContext(SurfaceCtx)?.mirror;
   useOutcomes(mirror, surfaceId);
   const raw = client.surface(surfaceId)?.components.find((c) => c.id === node.componentId) as
     | { action?: { event?: { name?: string } } }

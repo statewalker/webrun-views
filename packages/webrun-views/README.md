@@ -47,6 +47,48 @@ hub.publish(new Note("note", "Hello")); // createSurface + updateComponents + up
 hub.remove("note"); // deleteSurface
 ```
 
+## Declarative view types
+
+`@statewalker/webrun-views/declarative` runs view types described as plain data, for objects
+reloaded from a resource (an editor). `defineViewType` stays the way for objects with their own
+state (a run, a request). Both run on one `ViewHub`.
+
+```ts
+import { type DeclarativeType, DeclarativeViews } from "@statewalker/webrun-views/declarative";
+
+const Note: DeclarativeType<Ctx> = {
+  type: "note",
+  fields: ["text"], // subscribers write these (drafts)
+  data: ["title"], // only the app writes these
+  load: async (view, ctx) => {
+    view.data.title = await ctx.title(view.params.uri);
+  },
+  components: () => [ui.column("root", ["title", "text"]) /* … */],
+  actions: {
+    save: async ({ object, context }) => context.save(object.params.uri, object.fields.text),
+  },
+  watches: (view, uri) => uri === view.params.uri,
+  autosave: "save",
+};
+const views = new DeclarativeViews({
+  types: (t) => (t === "note" ? Note : undefined),
+  context: ctx,
+});
+await views.open({ id: "n1", type: "note", params: { uri } });
+serve(views.hub, port);
+```
+
+- `load` and the actions work on a plain copy `{ id, type, params, data, fields }`; what they
+  change is written back by "app", so every connection gets only the changed paths. Every action
+  reloads the object after it runs; "close" is every object's action.
+- `C` is the host's context (`context`, or `actionContext(by)` per run). Nothing of the host is
+  known here.
+- `readOnly(clientId)`: subscribers that write no field and run no action.
+- `autosave`: the action runs once a subscriber's typing pauses (`autosaveMs`); until then, a
+  reload keeps what was typed, and "close" saves first.
+- `resourceChanged(uri)` reloads the objects whose `watches` match; `snapshot()` / `restore()` keep
+  the refs and the subscriber fields, and each object reloads its data when reopened.
+
 ## Writes
 
 A client writes a field's whole value at its data-model path; the hub checks and orders it, and

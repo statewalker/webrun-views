@@ -19,6 +19,14 @@ object, and its A2UI form (the components it renders as, which data paths map to
 which A2UI events run which actions).
 _Avoid_: view class, component type, widget type
 
+**Declarative view type**:
+A view type described as plain data over a copy of the object's values (`ViewCopy`): the keys
+subscribers write and the keys only the app writes, `load` from its params, its components, its
+actions, what it watches and its autosave action (`@statewalker/webrun-views/declarative`). For
+objects reloaded from a resource (an editor); `defineViewType` stays for objects with their own
+state (a run, a request).
+_Avoid_: view schema, view descriptor
+
 **Field**:
 A value of a view object that subscribers may write, with the JSON Schema of the values it accepts,
 who may write it, and its policy.

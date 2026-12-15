@@ -1,8 +1,11 @@
 // The client stub's surfaces, fed to web_core's v1_0 MessageProcessor so its NodeResolver can
 // resolve them for rendering. The stub stays the source of truth: its components, its profile and
 // its data model as shown (the server's, this client's pending writes and running actions over
-// it) are mirrored into web_core, data as the smallest set of `updateDataModel` changes, so a
-// value that did not change keeps its signal quiet.
+// it) are mirrored into web_core, data as one `updateDataModel` change per changed top-level key,
+// written whole: web_core writes a nested path in place, into the very object an earlier binding
+// of its parent holds as its snapshot, so that binding would compare equal and its node not
+// re-render (statewalker/statewalker-fsm#219). web_core still keeps a node whose bound value did
+// not change quiet (it compares bindings by value).
 //
 // web_core's own two-way binding writes only to its local model: renderers never use it. They
 // write through the stub (`client.write`), whose change comes back here. Actions web_core
@@ -341,20 +344,19 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 const escapeKey = (key: string) => key.replace(/~/g, "~0").replace(/\//g, "~1");
 
-/** The changes from `prev` to `next` as `[path, value]` (`undefined`: delete the key), going
- * down objects; anything else that differs is replaced whole. */
+/** The changes from `prev` to `next` as `[path, value]` (`undefined`: delete the key): each
+ * top-level key that differs, replaced whole (never a path inside it: see the header); a model
+ * that is not a record, replaced whole. */
 function diff(prev: unknown, next: unknown, path: string, out: [string, unknown][]): void {
   if (isRecord(prev) && isRecord(next)) {
     for (const key of Object.keys(prev)) {
       if (!Object.hasOwn(next, key)) out.push([`${path}/${escapeKey(key)}`, undefined]);
     }
     for (const key of Object.keys(next)) {
-      diff(
-        Object.hasOwn(prev, key) ? prev[key] : undefined,
-        next[key],
-        `${path}/${escapeKey(key)}`,
-        out,
-      );
+      const before = Object.hasOwn(prev, key) ? prev[key] : undefined;
+      if (JSON.stringify(before) !== JSON.stringify(next[key])) {
+        out.push([`${path}/${escapeKey(key)}`, next[key]]);
+      }
     }
     return;
   }

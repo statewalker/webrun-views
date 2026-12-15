@@ -3,7 +3,7 @@
 import { NodeResolver, type SurfaceModel } from "@a2ui/web_core";
 import type { ClientStub } from "@statewalker/webrun-views";
 import { CircleAlertIcon, XIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { createRegistry } from "./components.js";
 import type { FileFunctions } from "./files.js";
 import { SurfaceMirror } from "./mirror.js";
@@ -59,33 +59,43 @@ function useSurfaceIds(mirror: SurfaceMirror | undefined): string[] {
   return mirror?.surfaceIds() ?? [];
 }
 
-export type ViewsSurfacesProps =
+export type ViewsSurfacesProps = (
   | (SurfacesOptions & { client: ClientStub; mirror?: undefined })
-  | { mirror: SurfaceMirror; client?: undefined };
+  | { mirror: SurfaceMirror; client?: undefined }
+) & {
+  /** What the list shows with no surface (default: "No views yet"; null: nothing). */
+  empty?: ReactNode;
+};
 
 /** Every surface a client stub shows, in arrival order: through a mirror of its own, or through
  * the mirror given (whose owner disposes it). */
 export function ViewsSurfaces(props: ViewsSurfacesProps) {
   return props.mirror ? (
-    <SurfaceList mirror={props.mirror} />
+    <SurfaceList mirror={props.mirror} empty={props.empty} />
   ) : (
     <OwnMirror
       client={props.client}
       registry={props.registry}
       components={props.components}
       files={props.files}
+      empty={props.empty}
     />
   );
 }
 
-function OwnMirror({ client, ...options }: SurfacesOptions & { client: ClientStub }) {
+function OwnMirror({
+  client,
+  empty,
+  ...options
+}: SurfacesOptions & { client: ClientStub; empty?: ReactNode }) {
   const mirror = useSurfaceMirror(client, options);
-  return mirror ? <SurfaceList mirror={mirror} /> : null;
+  return mirror ? <SurfaceList mirror={mirror} empty={empty} /> : null;
 }
 
-function SurfaceList({ mirror }: { mirror: SurfaceMirror }) {
+function SurfaceList({ mirror, empty }: { mirror: SurfaceMirror; empty?: ReactNode }) {
   const ids = useSurfaceIds(mirror);
   if (!ids.length) {
+    if (empty !== undefined) return <>{empty}</>;
     return (
       <Empty>
         <EmptyDescription>No views yet</EmptyDescription>

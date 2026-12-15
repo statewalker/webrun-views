@@ -7,7 +7,7 @@
     "defaultBranch": "main"
   },
   "files": {
-    "includes": ["**", "!.changeset/*.md", "!.agents"]
+    "includes": ["**", "!.changeset/*.md", "!**/CHANGELOG.md", "!.agents"]
   },
   "formatter": {
     "enabled": true,

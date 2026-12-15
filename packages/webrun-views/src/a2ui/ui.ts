@@ -112,22 +112,24 @@ export const ui = {
   /** A CheckBox bound to a boolean field. */
   checkBox: (boxId: string, path: string, label: string) =>
     c(boxId, "CheckBox", { label, value: bind(path) }),
-  /** A Button and its label (two components); its event carries `context` and the object
-   * version it was pressed on, as `base`. */
+  /** An A2UI action running `event` with `context` (an app component's `action`). */
+  action: (event: string, context: Props = {}) => ({ event: { name: event, context } }),
+  /** A Button and its label (two components); its event carries `context` and, unless `base` is
+   * false, the object version it was pressed on, as `base` (a view object's action checks it). */
   button: (
     buttonId: string,
     label: Bound<string>,
     event: string,
-    opts: { primary?: boolean; variant?: ButtonVariant; context?: Props } = {},
+    opts: { primary?: boolean; variant?: ButtonVariant; context?: Props; base?: boolean } = {},
   ) => {
     const labelId = id(`${id(buttonId)}Label`);
+    const context =
+      opts.base === false ? { ...opts.context } : { ...opts.context, base: bind(VERSION_PATH) };
     return [
       c(buttonId, "Button", {
         child: labelId,
         variant: opts.variant ?? (opts.primary ? "primary" : "default"),
-        action: {
-          event: { name: event, context: { ...opts.context, base: bind(VERSION_PATH) } },
-        },
+        action: ui.action(event, context),
       }),
       c(labelId, "Text", { text: label }),
     ];

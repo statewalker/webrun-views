@@ -351,11 +351,21 @@ export const basicComponents: ComponentMap = {
   CheckBox,
   Image,
   Divider: ({ props }) => (
-    <Separator orientation={props.axis === "vertical" ? "vertical" : "horizontal"} />
+    <Separator
+      orientation={props.axis === "vertical" ? "vertical" : "horizontal"}
+      // in a Row, a vertical line takes the row's height (shadcn's h-full resolves to auto there)
+      className="data-[orientation=vertical]:h-auto self-stretch"
+    />
   ),
   Card: SurfaceCard,
   Column: ({ props }) => (
-    <div className={cn("flex min-w-0 flex-col gap-3", ALIGN[str(props.align)])}>
+    <div
+      className={cn(
+        "flex min-w-0 flex-col gap-3",
+        ALIGN[str(props.align)],
+        JUSTIFY[str(props.justify)],
+      )}
+    >
       {childNodes(props.children)}
     </div>
   ),

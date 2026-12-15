@@ -166,4 +166,47 @@ describe("declarative views", () => {
     await woken.restore(snapshot);
     expect(woken.get("n1")).toMatchObject({ fields: { name: "draft" }, data: { title: "Note 1" } });
   });
+
+  it("another action while typing is unsaved keeps the typing, and autosave saves it", async () => {
+    // An editor: `load` reads the text from its resource, over what the copy held.
+    const store = new Map([["f", "disk"]]);
+    const Editor: DeclarativeType<Ctx> = {
+      type: "ed",
+      fields: ["text"],
+      data: [],
+      load: async (v) => {
+        v.fields.text = store.get("f");
+      },
+      components: () => [ui.text("root", "editor")],
+      actions: {
+        save: async ({ object }) => void store.set("f", String(object.fields.text)),
+        bump: async () => {},
+      },
+      autosave: "save",
+    };
+    const views = new DeclarativeViews<Ctx>({
+      types: (t) => (t === "ed" ? Editor : undefined),
+      context: { store },
+      autosaveMs: 1,
+    });
+    await views.open({ id: "e", type: "ed" });
+    views.hub.write({ id: "e", field: "text", value: "typed", by: "tab" });
+    await views.hub.run({ id: "e", action: "bump", by: "tab" });
+    expect(views.get("e")?.fields.text).toBe("typed");
+    await pause(20);
+    expect(store.get("f")).toBe("typed");
+  });
+
+  it("a restored draft is autosaved, and a reload before that keeps it", async () => {
+    const { views } = setup({ autosave: true });
+    await views.open({ id: "n1", type: "note", params: { n: 1 } });
+    views.hub.write({ id: "n1", field: "name", value: "typed", by: "tab" });
+    const snapshot = JSON.parse(JSON.stringify(views.snapshot()));
+    const { ctx, views: woken } = setup({ autosave: true });
+    await woken.restore(snapshot);
+    await woken.resourceChanged("note/1");
+    expect(woken.get("n1")?.fields.name).toBe("typed");
+    await pause(20);
+    expect(ctx.store.get("note/1")).toBe("typed");
+  });
 });

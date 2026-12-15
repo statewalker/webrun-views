@@ -220,8 +220,13 @@ export class DeclarativeViews<C> {
     const before = structuredClone(view);
     const context = this.#o.actionContext?.(by) ?? this.#o.context;
     await run({ object: view, input, by, context });
-    if (edits && action === type.autosave) edits.saved = Math.max(edits.saved, covered);
+    const saving = action === type.autosave;
+    if (edits && saving) edits.saved = Math.max(edits.saved, covered);
+    // Another action reloads too: typing not yet saved stays, as in `reload`.
+    const typed =
+      !saving && edits && edits.n > edits.saved ? structuredClone(view.fields) : undefined;
     await type.load(view, this.#o.context);
+    if (typed) view.fields = typed;
     if (this.hub.get(object.id) === object) this.#sync(view, before, by);
   }
 
@@ -267,6 +272,8 @@ export class DeclarativeViews<C> {
       object.declareAction(action);
     this.#bind(type);
     this.hub.publish(object);
+    // Restored drafts are unsaved typing: autosaved, and kept by a reload until then.
+    if (Object.keys(fields).length) this.#edited(ref.id);
     return ref.id;
   }
 

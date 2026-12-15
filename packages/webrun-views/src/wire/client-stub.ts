@@ -33,7 +33,7 @@ import {
 } from "../a2ui/profile.js";
 import type { Refusal } from "../hub/view-hub.js";
 import type { FieldPolicy, JsonObject } from "../objects/view-object.js";
-import { onFrames, type Port } from "./port.js";
+import { onFrames, type Port, sendFrame } from "./port.js";
 
 /** A surface as the client stub holds it. */
 export interface ClientSurface {
@@ -389,7 +389,7 @@ export class ClientStub {
 
   private send(frame: ClientFrame): void {
     this.frames.notify({ direction: "out", frame });
-    this.port?.postMessage(JSON.stringify(frame));
+    if (this.port) sendFrame(this.port, frame);
   }
 
   private receive(frame: ServerFrame): void {

@@ -46,7 +46,7 @@ import {
 } from "../a2ui/profile.js";
 import type { Outcome, ViewHub, ViewHubEvent } from "../hub/view-hub.js";
 import type { JsonObject, ViewObject } from "../objects/view-object.js";
-import { onFrames, type Port } from "./port.js";
+import { onFrames, type Port, sendFrame } from "./port.js";
 
 export interface ServeOptions {
   /** The catalog the surfaces name (default: `VIEWS_CATALOG_ID`). */
@@ -75,7 +75,7 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
 
   const send = (frame: ServerFrame) => {
     options.onFrame?.("out", frame);
-    port.postMessage(JSON.stringify(frame));
+    sendFrame(port, frame);
   };
 
   const formOf = (object: ViewObject): A2uiForm =>

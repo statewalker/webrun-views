@@ -121,7 +121,8 @@ const files: FileFunctions = {
 
 ## API
 
-- `ViewsSurfaces` — every surface of a client stub (or of a given `mirror`), in arrival order.
+- `ViewsSurfaces` — every surface of a client stub (or of a given `mirror`), in arrival order;
+  `empty` replaces its empty state ("No views yet"; `null`: nothing).
 - `ViewsSurface` — one surface of a mirror.
 - `useSurfaceMirror(client, { registry, components })` — a mirror for a component's lifetime.
 - `SurfaceMirror` — the client stub's surfaces in web_core (`errors`: what web_core refused;

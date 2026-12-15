@@ -272,7 +272,9 @@ const hub = new ViewHub(types, {
 - `objects`: `ViewObject`, `Field`, `Action`, `defineViewType`.
 - `hub`: `ViewHub`, which publishes and removes objects, checks and applies writes and runs
   actions, in one ordered sequence.
-- `wire`: the server stub `serve` and the `ClientStub`, over a MessagePort-like `Port`.
+- `wire`: the server stub `serve` and the `ClientStub`, over a MessagePort-like `Port`; a
+  frame's text is `frameText` / `parseFrameText`, sent with `sendFrame` and read with `onFrames`
+  (for an adapter that rewrites frames between a port and a stub).
 - `a2ui`: the profile's constants and frames, the `ui.*` component helpers (their ids are always
   UAX #31 identifiers), the generic fallback form of an object with no declared view type, and
   the DOM-free surface tree resolver with the checks' evaluation, and the text rendering.

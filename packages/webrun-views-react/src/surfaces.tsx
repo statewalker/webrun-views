@@ -2,6 +2,7 @@
 
 import { NodeResolver, type SurfaceModel } from "@a2ui/web_core";
 import type { ClientStub } from "@statewalker/webrun-views";
+import { CircleAlertIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createRegistry } from "./components.js";
 import type { FileFunctions } from "./files.js";
@@ -9,6 +10,9 @@ import { SurfaceMirror } from "./mirror.js";
 import { RootNode, SurfaceCtx, useClientChanges, useOutcomes, useSignal } from "./node.js";
 import { FilePreview, Transfers } from "./preview.js";
 import type { ComponentMap, ComponentRegistry } from "./registry.js";
+import { Alert, AlertDescription } from "./ui/alert.js";
+import { Button } from "./ui/button.js";
+import { Empty, EmptyDescription } from "./ui/empty.js";
 
 export interface SurfacesOptions {
   /** The components to render with (default: the basic ones). */
@@ -81,7 +85,13 @@ function OwnMirror({ client, ...options }: SurfacesOptions & { client: ClientStu
 
 function SurfaceList({ mirror }: { mirror: SurfaceMirror }) {
   const ids = useSurfaceIds(mirror);
-  if (!ids.length) return <div className="sw-empty">No views yet</div>;
+  if (!ids.length) {
+    return (
+      <Empty>
+        <EmptyDescription>No views yet</EmptyDescription>
+      </Empty>
+    );
+  }
   return (
     <>
       {ids.map((id) => (
@@ -106,7 +116,7 @@ function SurfaceView({ mirror, surface }: { mirror: SurfaceMirror; surface: Surf
   const { client, registry } = mirror;
   return (
     <SurfaceCtx.Provider value={{ mirror, client, surfaceId: surface.id, registry }}>
-      <section className="sw-surface" data-surface={surface.id}>
+      <section className="flex min-w-0 flex-col gap-3" data-surface={surface.id}>
         {root ? <RootNode node={root} /> : null}
         <Refusal mirror={mirror} surfaceId={surface.id} />
         <Transfers mirror={mirror} surfaceId={surface.id} />
@@ -125,13 +135,19 @@ function Refusal({ mirror, surfaceId }: { mirror: SurfaceMirror; surfaceId: stri
   const [dismissed, setDismissed] = useState<unknown>();
   if (!last || dismissed === last) return null;
   return (
-    <div className="sw-refusal" role="alert">
-      Write to {last.path} refused: {last.refusal}
-      {last.detail ? ` (${last.detail})` : ""}
-      <button type="button" onClick={() => setDismissed(last)}>
-        Dismiss
-      </button>
-    </div>
+    <Alert variant="destructive">
+      <CircleAlertIcon />
+      <AlertDescription className="flex flex-wrap items-center gap-2">
+        <span className="min-w-0 flex-1">
+          Write to {last.path} refused: {last.refusal}
+          {last.detail ? ` (${last.detail})` : ""}
+        </span>
+        <Button type="button" size="xs" variant="outline" onClick={() => setDismissed(last)}>
+          <XIcon data-icon="inline-start" />
+          Dismiss
+        </Button>
+      </AlertDescription>
+    </Alert>
   );
 }
 

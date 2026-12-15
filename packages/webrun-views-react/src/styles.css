@@ -1,0 +1,5 @@
+/* The renderer's Tailwind sources. An app on Tailwind v4 with a shadcn/ui theme imports this after
+   Tailwind, so the utilities the renderer's components use are generated:
+     @import "tailwindcss";
+     @import "@statewalker/webrun-views-react/styles.css"; */
+@source "./";

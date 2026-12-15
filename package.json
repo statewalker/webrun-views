@@ -1,0 +1,39 @@
+{
+  "name": "@statewalker/webrun-views-monorepo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.16.1",
+  "description": "View objects served as A2UI surfaces through the statewalker A2UI profile, and their React renderer",
+  "bugs": {
+    "url": "https://github.com/statewalker/webrun-views/issues"
+  },
+  "homepage": "https://github.com/statewalker/webrun-views#readme",
+  "author": {
+    "name": "Mikhail Kotelnikov",
+    "email": "mikhail.kotelnikov@gmail.com"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/statewalker/webrun-views.git"
+  },
+  "scripts": {
+    "build": "pnpm -r run build",
+    "test": "pnpm -r run test",
+    "typecheck": "pnpm -r run typecheck",
+    "lint": "biome check --write .",
+    "lint:check": "biome check .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "changeset": "changeset"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "catalog:",
+    "@changesets/cli": "catalog:",
+    "@types/node": "catalog:",
+    "turbo": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "version": ""
+}

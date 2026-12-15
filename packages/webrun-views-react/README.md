@@ -14,12 +14,13 @@ pnpm add @statewalker/webrun-views-react
 The components are shadcn/ui's (new-york, Radix), added as source under `src/ui` with the shadcn
 CLI (`components.json`; `pnpm dlx shadcn@latest add <name>` in this package, imports then made
 relative). They use shadcn's semantic tokens only (`bg-primary`, `text-muted-foreground`), so the
-app gives the theme. An app on Tailwind v4 with a shadcn/ui theme imports the renderer's sources
-after Tailwind, so the utilities its components use are generated:
+app gives the theme. An app on Tailwind v4 with a shadcn/ui theme adds the renderer's sources to
+Tailwind's, so the utilities its components use are generated (the path is relative to the app's
+stylesheet):
 
 ```css
 @import "tailwindcss";
-@import "@statewalker/webrun-views-react/styles.css";
+@source "../node_modules/@statewalker/webrun-views-react/src";
 ```
 
 A surface's outer Card draws as a card; inside `PanelSurfaces` (a debugger region, an explorer

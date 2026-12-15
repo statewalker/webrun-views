@@ -15,6 +15,9 @@ catalogs:
     '@changesets/cli':
       specifier: ^3.0.3
       version: 3.2.0
+    '@statewalker/shared-baseclass':
+      specifier: ^0.1.6
+      version: 0.1.6
     '@testing-library/dom':
       specifier: ^10.4.2
       version: 10.4.2
@@ -81,7 +84,7 @@ importers:
   packages/webrun-views:
     dependencies:
       '@statewalker/shared-baseclass':
-        specifier: ^0.1.6
+        specifier: 'catalog:'
         version: 0.1.6
     devDependencies:
       '@a2ui/web_core':

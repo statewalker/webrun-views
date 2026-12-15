@@ -41,7 +41,7 @@
     "format": "biome format --write ."
   },
   "dependencies": {
-    "@statewalker/shared-baseclass": "^0.1.6"
+    "@statewalker/shared-baseclass": "catalog:"
   },
   "devDependencies": {
     "@a2ui/web_core": "catalog:",

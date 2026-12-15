@@ -47,6 +47,48 @@ hub.publish(new Note("note", "Hello")); // createSurface + updateComponents + up
 hub.remove("note"); // deleteSurface
 ```
 
+## Declarative view types
+
+`@statewalker/webrun-views/declarative` runs view types described as plain data, for objects
+reloaded from a resource (an editor). `defineViewType` stays the way for objects with their own
+state (a run, a request). Both run on one `ViewHub`.
+
+```ts
+import { type DeclarativeType, DeclarativeViews } from "@statewalker/webrun-views/declarative";
+
+const Note: DeclarativeType<Ctx> = {
+  type: "note",
+  fields: ["text"], // subscribers write these (drafts)
+  data: ["title"], // only the app writes these
+  load: async (view, ctx) => {
+    view.data.title = await ctx.title(view.params.uri);
+  },
+  components: () => [ui.column("root", ["title", "text"]) /* … */],
+  actions: {
+    save: async ({ object, context }) => context.save(object.params.uri, object.fields.text),
+  },
+  watches: (view, uri) => uri === view.params.uri,
+  autosave: "save",
+};
+const views = new DeclarativeViews({
+  types: (t) => (t === "note" ? Note : undefined),
+  context: ctx,
+});
+await views.open({ id: "n1", type: "note", params: { uri } });
+serve(views.hub, port);
+```
+
+- `load` and the actions work on a plain copy `{ id, type, params, data, fields }`; what they
+  change is written back by "app", so every connection gets only the changed paths. Every action
+  reloads the object after it runs; "close" is every object's action.
+- `C` is the host's context (`context`, or `actionContext(by)` per run). Nothing of the host is
+  known here.
+- `readOnly(clientId)`: subscribers that write no field and run no action.
+- `autosave`: the action runs once a subscriber's typing pauses (`autosaveMs`); until then, a
+  reload keeps what was typed, and "close" saves first.
+- `resourceChanged(uri)` reloads the objects whose `watches` match; `snapshot()` / `restore()` keep
+  the refs and the subscriber fields, and each object reloads its data when reopened.
+
 ## Writes
 
 A client writes a field's whole value at its data-model path; the hub checks and orders it, and
@@ -129,13 +171,34 @@ await hub.run({ id: "form", action: "submit", by: "app" }); // → Outcome
   read them as the field's schema.
 - `ui.choicePicker(id, path, label, options, { multiple?, required? })` binds a ChoicePicker to a
   field holding a list of strings (one, or several with `multiple`); `ui.checkBox(id, path,
-  label)` a CheckBox to a boolean field.
+  label)` a CheckBox to a boolean field. `ui.callButton(id, label, call, args)` is a Button whose
+  action calls a client function (`openFile`, `uploadFile`).
 - Layout and display: `ui.card`, `ui.row` and `ui.column` (their children a list of ids, or a
   template `{ componentId, path }` drawn once per item of an array; layout `props` such as
   `align`), `ui.text`, `ui.divider`, `ui.image(id, url, props?)`; `ui.button(id, label, event, {
   variant?, context? })` sends `context` with `base`; `ui.component(id, type, props)` builds any
   other component, an app's own included. The types are A2UI 1.0's: `A2uiComponent`,
   `DataBinding`, `Bound<T>`, `ButtonVariant`, `ServerFrame`, `ActionFrame`.
+
+## Schema forms
+
+`formFromSchema(schema, { path, idPrefix?, labels?, long?, files? })` generates an input per
+property of a JSON Schema object, bound at `<path>/<key>` (the key escaped), with id
+`<idPrefix><key>` (`input_` by default): a string enum is a ChoicePicker of one, a boolean a
+CheckBox, a string or a number a TextField with the schema's checks (`long`: long text; the
+property's `description` its placeholder), and an array of files a Button calling `uploadFile` on
+the path with the `files` limits. It returns `{ ids, components }`: place the ids in a container of
+your own, around the app's other components (a heading, buttons, notices).
+
+```ts
+const form = formFromSchema(answerSchema, { path: "/draft" });
+const components = [ui.card("root", "body"), ui.column("body", [...form.ids, "buttons"]), ...form.components, …];
+```
+
+What an input holds is not always the property's value, so the fields under `path` are typed by
+`inputSchema(property)` (a list for a choice or files), and values cross with
+`toInput(property, value)` and `fromInput(property, raw)` (a choice's list as its item, a number's
+text as a number, staged uploads as `{ upload }` references, an empty input as undefined).
 
 ## Restart and reconnect
 
@@ -284,5 +347,6 @@ const hub = new ViewHub(types, {
 - `a2ui`: the profile's constants and frames, the `ui.*` component helpers (their ids are always
   UAX #31 identifiers), the generic fallback form of an object with no declared view type, and
   the DOM-free surface tree resolver with the checks' evaluation, and the text rendering.
+- `forms`: `formFromSchema`, `inputSchema`, `toInput`, `fromInput`: schema forms.
 - `bindings`: `ContinuousBinding` and `bindSurfaceValue`, the DOM-free binding of a widget to a
   continuous field.

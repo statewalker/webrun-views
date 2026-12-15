@@ -132,6 +132,15 @@ export const ui = {
       c(labelId, "Text", { text: label }),
     ];
   },
+  /** A Button whose action calls one of the profile's client functions (`openFile`,
+   * `uploadFile`) with `args`, and its label (two components). */
+  callButton: (buttonId: string, label: string, call: string, args: Props) => {
+    const labelId = id(`${id(buttonId)}Label`);
+    return [
+      c(buttonId, "Button", { child: labelId, action: { functionCall: { call, args } } }),
+      c(labelId, "Text", { text: label }),
+    ];
+  },
 };
 
 /** A field's schema as A2UI 1.0 checks (`required`, `numeric`, `length`): what a renderer shows

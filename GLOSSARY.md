@@ -19,6 +19,14 @@ object, and its A2UI form (the components it renders as, which data paths map to
 which A2UI events run which actions).
 _Avoid_: view class, component type, widget type
 
+**Declarative view type**:
+A view type described as plain data over a copy of the object's values (`ViewCopy`): the keys
+subscribers write and the keys only the app writes, `load` from its params, its components, its
+actions, what it watches and its autosave action (`@statewalker/webrun-views/declarative`). For
+objects reloaded from a resource (an editor); `defineViewType` stays for objects with their own
+state (a run, a request).
+_Avoid_: view schema, view descriptor
+
 **Field**:
 A value of a view object that subscribers may write, with the JSON Schema of the values it accepts,
 who may write it, and its policy.
@@ -92,6 +100,13 @@ metadata, and custom catalog components. In these packages "profile" always mean
 (`SurfaceProfile`, `ActionProfile`: the profile's content in a surface's or an action's metadata),
 never a user's profile (root `GLOSSARY.md`).
 _Avoid_: view protocol, client protocol (for the shared layer)
+
+**Schema form**:
+The inputs generated from a JSON Schema object's properties (`formFromSchema`), bound under a base
+data path, with what each input holds (`inputSchema`) and the conversions of a value to and from it
+(`toInput`, `fromInput`). The app places them in a surface of its own; the schema says what to ask,
+not how the surface looks around it.
+_Avoid_: auto form, generated surface (for the inputs alone), form (alone: a view type's A2UI form)
 
 **Client function**:
 A function of the A2UI profile that a renderer runs itself, on a Button's `functionCall`:

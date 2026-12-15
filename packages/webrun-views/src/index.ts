@@ -46,6 +46,19 @@ export {
   type SurfaceBindingOptions,
 } from "./bindings/index.js";
 export {
+  type FormFilesProperty,
+  type FormOptions,
+  type FormProperty,
+  type FormSchema,
+  type FormValueProperty,
+  formFromSchema,
+  formInputPath,
+  fromInput,
+  inputSchema,
+  type SchemaForm,
+  toInput,
+} from "./forms/index.js";
+export {
   type AccessPolicy,
   type ActionContext,
   type ActionHandler,

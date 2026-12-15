@@ -68,6 +68,12 @@ export interface DataBinding {
 
 export const bind = (path: string): DataBinding => ({ "@path": path });
 
+/** A value, or a binding to one. */
+export type Bound<T> = T | DataBinding;
+
+/** A2UI 1.0's Button variants. */
+export type ButtonVariant = "default" | "primary" | "borderless";
+
 /** A function call in a component's property (`formatString`, a check). */
 export interface FunctionCall {
   "@call": string;

@@ -1,4 +1,4 @@
-// The basic components: Card, Column, Row, Text (Markdown-lite, a notice tone), TextField,
+// The basic components: Card, Column, Row, Divider, Image, Text (Markdown-lite, a notice tone), TextField,
 // ChoicePicker, CheckBox and Button, rendered from A2UI 1.0's basic catalog with shadcn/ui on
 // Tailwind (src/ui, added with the shadcn CLI), as the FSM debugger draws them. Forms compose
 // Field and FieldSet.
@@ -25,6 +25,7 @@ import { Checkbox } from "./ui/checkbox.js";
 import { Field, FieldError, FieldLabel, FieldLegend, FieldSet } from "./ui/field.js";
 import { Input } from "./ui/input.js";
 import { RadioGroup, RadioGroupItem } from "./ui/radio-group.js";
+import { Separator } from "./ui/separator.js";
 import { Spinner } from "./ui/spinner.js";
 import { Textarea } from "./ui/textarea.js";
 import { cn } from "./ui/utils.js";
@@ -324,6 +325,23 @@ function SurfaceCard({ props }: ComponentProps) {
   );
 }
 
+/** An Image: shadcn has none, so a plain `img`, its `description` as the alternative text. */
+function Image({ props }: ComponentProps) {
+  const url = str(props.url);
+  if (!url) return null;
+  const fit = str(props.fit);
+  return (
+    <img
+      src={url}
+      alt={str(props.description)}
+      className={cn(
+        "max-w-full rounded-md",
+        fit === "cover" ? "object-cover" : fit === "fill" ? "object-fill" : "object-contain",
+      )}
+    />
+  );
+}
+
 /** The basic components by type. */
 export const basicComponents: ComponentMap = {
   Text,
@@ -331,6 +349,10 @@ export const basicComponents: ComponentMap = {
   Button,
   ChoicePicker,
   CheckBox,
+  Image,
+  Divider: ({ props }) => (
+    <Separator orientation={props.axis === "vertical" ? "vertical" : "horizontal"} />
+  ),
   Card: SurfaceCard,
   Column: ({ props }) => (
     <div className={cn("flex min-w-0 flex-col gap-3", ALIGN[str(props.align)])}>

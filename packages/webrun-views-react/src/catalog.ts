@@ -16,6 +16,8 @@ export const BASIC_COMPONENT_TYPES = [
   "TextField",
   "ChoicePicker",
   "CheckBox",
+  "Divider",
+  "Image",
 ] as const;
 
 /** The basic-catalog functions surfaces may call (in checks and formatted text). */

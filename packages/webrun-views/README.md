@@ -130,6 +130,12 @@ await hub.run({ id: "form", action: "submit", by: "app" }); // → Outcome
 - `ui.choicePicker(id, path, label, options, { multiple?, required? })` binds a ChoicePicker to a
   field holding a list of strings (one, or several with `multiple`); `ui.checkBox(id, path,
   label)` a CheckBox to a boolean field.
+- Layout and display: `ui.card`, `ui.row` and `ui.column` (their children a list of ids, or a
+  template `{ componentId, path }` drawn once per item of an array; layout `props` such as
+  `align`), `ui.text`, `ui.divider`, `ui.image(id, url, props?)`; `ui.button(id, label, event, {
+  variant?, context? })` sends `context` with `base`; `ui.component(id, type, props)` builds any
+  other component, an app's own included. The types are A2UI 1.0's: `A2uiComponent`,
+  `DataBinding`, `Bound<T>`, `ButtonVariant`, `ServerFrame`, `ActionFrame`.
 
 ## Restart and reconnect
 

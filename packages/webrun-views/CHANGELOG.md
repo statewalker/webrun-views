@@ -1,5 +1,14 @@
 # @statewalker/webrun-views
 
+## 0.2.0
+
+### Minor Changes
+
+- 09558bf: `@statewalker/webrun-views/declarative`: declarative view types (`DeclarativeType`, `DeclarativeViews`), run on a `ViewHub`, generic in the host's context. They load from params, write back what changed, autosave, reload on watched resource changes, and snapshot and restore. Moved from the statewalker-platform prototype.
+- 44c9e89: The wire's frame codec is public: `frameText` and `parseFrameText` (a frame as the text a port carries, and back), `sendFrame` and `onFrames`. Both stubs encode and decode through them, so an adapter that rewrites frames between a port and a stub (statewalker-fsm's A2UI frames) uses the same encoding.
+- f715389: One component builder for A2UI 1.0: `ui.divider`, `ui.image`, `ui.component` (any type, an app's own included), list templates and layout props on `ui.row` / `ui.column`, and a `variant` and `context` on `ui.button`; the `Bound` and `ButtonVariant` types. The renderer draws Divider (shadcn Separator) and Image.
+- 8fe1b66: Schema forms: `formFromSchema(schema, { path })` generates an input per property of a JSON Schema object (a string enum a ChoicePicker, a boolean a CheckBox, a string or a number a TextField with the schema's checks, an array of files a Button calling `uploadFile`), with `inputSchema`, `toInput` and `fromInput` for what the inputs hold. `ui.callButton(id, label, call, args)` builds a Button calling a client function. Taken from statewalker-fsm's request surfaces.
+
 ## 0.1.0
 
 ### Minor Changes

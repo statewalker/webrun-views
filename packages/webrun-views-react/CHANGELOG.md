@@ -1,5 +1,21 @@
 # @statewalker/webrun-views-react
 
+## 0.2.0
+
+### Minor Changes
+
+- f715389: One component builder for A2UI 1.0: `ui.divider`, `ui.image`, `ui.component` (any type, an app's own included), list templates and layout props on `ui.row` / `ui.column`, and a `variant` and `context` on `ui.button`; the `Bound` and `ButtonVariant` types. The renderer draws Divider (shadcn Separator) and Image.
+- 691b4e6: Draw surfaces with shadcn/ui on Tailwind v4, as the FSM debugger does: the basic components, the empty state, refusals, unsupported components, transfers and file previews. An app adds the package's `src` to Tailwind's `@source` and gives a shadcn/ui theme. `PanelSurfaces` draws a surface's outer Card flat inside a panel; `ViewsSurfaces`' `empty` replaces the empty state.
+
+### Patch Changes
+
+- 2ccc2f9: A component bound to a record re-renders when a value inside that record changes: the mirror writes each changed top-level key of a surface's data whole, never a path inside it, which web_core would write in place into the object an earlier binding holds as its snapshot (statewalker/statewalker-fsm#219).
+- Updated dependencies [09558bf]
+- Updated dependencies [44c9e89]
+- Updated dependencies [f715389]
+- Updated dependencies [8fe1b66]
+  - @statewalker/webrun-views@0.2.0
+
 ## 0.1.0
 
 ### Minor Changes

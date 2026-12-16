@@ -209,4 +209,63 @@ describe("declarative views", () => {
     await pause(20);
     expect(ctx.store.get("note/1")).toBe("typed");
   });
+  describe("restore after a write made while asleep", () => {
+    // An editor whose `load` reads its text from the resource: a saved snapshot must not bring
+    // the old text back over a newer write (statewalker/statewalker-platform#213).
+    function editorViews(store: Map<string, string>) {
+      const Editor: DeclarativeType<Ctx> = {
+        type: "ed",
+        fields: ["text"],
+        data: [],
+        load: async (v) => {
+          v.fields.text = store.get("f");
+        },
+        components: () => [ui.text("root", "editor")],
+        actions: { save: async ({ object }) => void store.set("f", String(object.fields.text)) },
+        autosave: "save",
+      };
+      return new DeclarativeViews<Ctx>({
+        types: (t) => (t === "ed" ? Editor : undefined),
+        context: { store },
+        autosaveMs: 1,
+      });
+    }
+
+    it("a saved editor's text is read again, not written back", async () => {
+      const store = new Map([["f", "v1"]]);
+      const views = editorViews(store);
+      await views.open({ id: "e", type: "ed" });
+      const snapshot = JSON.parse(JSON.stringify(views.snapshot()));
+      store.set("f", "v2 written while asleep");
+      const woken = editorViews(store);
+      await woken.restore(snapshot);
+      await pause(20);
+      expect(store.get("f")).toBe("v2 written while asleep");
+      expect(woken.get("e")?.fields.text).toBe("v2 written while asleep");
+    });
+
+    it("typing saved before the sleep is not written back either", async () => {
+      const store = new Map([["f", "v1"]]);
+      const views = editorViews(store);
+      await views.open({ id: "e", type: "ed" });
+      views.hub.write({ id: "e", field: "text", value: "typed", by: "tab" });
+      await pause(20);
+      expect(store.get("f")).toBe("typed");
+      const snapshot = JSON.parse(JSON.stringify(views.snapshot()));
+      store.set("f", "v2 written while asleep");
+      const woken = editorViews(store);
+      await woken.restore(snapshot);
+      await pause(20);
+      expect(store.get("f")).toBe("v2 written while asleep");
+    });
+
+    it("a snapshot from before unsaved typing was marked is read again too", async () => {
+      const store = new Map([["f", "v2 written while asleep"]]);
+      const woken = editorViews(store);
+      await woken.restore([{ id: "e", type: "ed", fields: { text: "v1" } }]);
+      await pause(20);
+      expect(store.get("f")).toBe("v2 written while asleep");
+      expect(woken.get("e")?.fields.text).toBe("v2 written while asleep");
+    });
+  });
 });

@@ -10,7 +10,8 @@
 //   - every action is bound with `hub.handle`, and "close" removes the object;
 //   - an `autosave` action runs once a subscriber's typing pauses; until it has run, a reload
 //     keeps what was typed;
-//   - the snapshot (refs and subscriber fields) reopens the objects, each reloading its data.
+//   - the snapshot (refs and subscriber fields; for an autosave object, only unsaved typing)
+//     reopens the objects, each reloading its data.
 
 import type { A2uiForm } from "../a2ui/form.js";
 import type { A2uiComponent } from "../a2ui/profile.js";
@@ -77,7 +78,10 @@ export interface DeclarativeViewsOptions<C> {
   autosaveMs?: number;
 }
 
-export type DeclarativeSnapshot = (ViewRef & { fields: Json })[];
+/** What brings the objects back. An `autosave` object keeps its fields only while they hold
+ * typing not yet saved (`unsaved`): saved ones are read again by `load`, so a write made to the
+ * resource meanwhile is not overwritten. */
+export type DeclarativeSnapshot = (ViewRef & { fields: Json; unsaved?: boolean })[];
 
 /** An opened object: a ViewObject that remembers its params. */
 class DeclaredObject extends ViewObject {
@@ -326,16 +330,22 @@ export class DeclarativeViews<C> {
 
   /** Refs and subscriber fields: what brings the objects back (JSON). */
   snapshot(): DeclarativeSnapshot {
-    return this.hub.list().map((o) => ({
-      id: o.id,
-      type: o.type,
-      params: (o as DeclaredObject).params,
-      fields: this.#copy(o).fields,
-    }));
+    return this.hub.list().map((o) => {
+      const ref = { id: o.id, type: o.type, params: (o as DeclaredObject).params };
+      if (!this.#o.types(o.type)?.autosave) return { ...ref, fields: this.#copy(o).fields };
+      const edits = this.#edits.get(o.id);
+      return edits && edits.n > edits.saved
+        ? { ...ref, fields: this.#copy(o).fields, unsaved: true }
+        : { ...ref, fields: {} };
+    });
   }
 
   /** Opens every object of a snapshot; one that no longer loads is dropped. */
   async restore(snapshot: DeclarativeSnapshot): Promise<void> {
-    for (const { fields, ...ref } of snapshot) await this.open(ref, fields).catch(() => {});
+    for (const { fields, unsaved, ...ref } of snapshot) {
+      // An autosave object's fields come back only as unsaved typing; otherwise `load` wins.
+      const drafts = !this.#o.types(ref.type)?.autosave || unsaved ? fields : {};
+      await this.open(ref, drafts).catch(() => {});
+    }
   }
 }

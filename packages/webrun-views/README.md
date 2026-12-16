@@ -87,7 +87,9 @@ serve(views.hub, port);
 - `autosave`: the action runs once a subscriber's typing pauses (`autosaveMs`); until then, a
   reload keeps what was typed, and "close" saves first.
 - `resourceChanged(uri)` reloads the objects whose `watches` match; `snapshot()` / `restore()` keep
-  the refs and the subscriber fields, and each object reloads its data when reopened.
+  the refs and the subscriber fields, and each object reloads its data when reopened. An
+  `autosave` object keeps its fields only while they hold unsaved typing (then autosaved after the
+  restore): saved fields are read again by `load`, so a write to the resource made meanwhile stays.
 
 ## Writes
 

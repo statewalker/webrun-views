@@ -106,6 +106,7 @@ export class DeclarativeViews<C> {
   readonly #forms = new WeakMap<DeclarativeType<C>, A2uiForm<ViewObject>>();
   readonly #handled = new Set<string>();
   readonly #chains = new Map<string, Promise<unknown>>();
+  readonly #snapshotListeners = new Set<() => void>();
   /** A subscriber's writes to an object, and how many of them the last autosave covered. */
   readonly #edits = new Map<
     string,
@@ -225,7 +226,12 @@ export class DeclarativeViews<C> {
     const context = this.#o.actionContext?.(by) ?? this.#o.context;
     await run({ object: view, input, by, context });
     const saving = action === type.autosave;
-    if (edits && saving) edits.saved = Math.max(edits.saved, covered);
+    if (edits && saving && covered > edits.saved) {
+      edits.saved = covered;
+      // The typing is saved now: the snapshot drops it, whether or not a field changes, and
+      // even if the reload below fails.
+      this.#snapshotChanged();
+    }
     // Another action reloads too: typing not yet saved stays, as in `reload`.
     const typed =
       !saving && edits && edits.n > edits.saved ? structuredClone(view.fields) : undefined;
@@ -242,6 +248,8 @@ export class DeclarativeViews<C> {
     const edits = this.#edits.get(id) ?? { n: 0, saved: 0 };
     this.#edits.set(id, edits);
     edits.n++;
+    // Saved until now: the snapshot keeps the typing from here (a restored draft included).
+    if (edits.n === edits.saved + 1) this.#snapshotChanged();
     clearTimeout(edits.timer);
     edits.timer = setTimeout(() => {
       void this.#serial(id, async () => {
@@ -326,6 +334,32 @@ export class DeclarativeViews<C> {
   /** Removes the objects whose type is gone. */
   prune(): void {
     for (const o of this.hub.list()) if (!this.#o.types(o.type)) this.hub.remove(o.id);
+  }
+
+  /** Calls `listener` whenever what `snapshot()` returns may have changed: an object opened or
+   * removed, a field written, and a save that covered typing (which changes no field when the
+   * reload reads back what was typed). A host that stores the snapshot stores it here. Returns
+   * the function that stops it. */
+  subscribeSnapshot(listener: () => void): () => void {
+    this.#snapshotListeners.add(listener);
+    const off = this.hub.subscribe(() => this.#call(listener));
+    return () => {
+      this.#snapshotListeners.delete(listener);
+      off();
+    };
+  }
+
+  /** A snapshot listener; one that throws is reported and does not stop the others. */
+  #call(listener: () => void) {
+    try {
+      listener();
+    } catch (e) {
+      console.warn(`snapshot listener: ${(e as Error)?.message ?? e}`);
+    }
+  }
+
+  #snapshotChanged() {
+    for (const listener of this.#snapshotListeners) this.#call(listener);
   }
 
   /** Refs and subscriber fields: what brings the objects back (JSON). */

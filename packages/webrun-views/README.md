@@ -90,6 +90,9 @@ serve(views.hub, port);
   the refs and the subscriber fields, and each object reloads its data when reopened. An
   `autosave` object keeps its fields only while they hold unsaved typing (then autosaved after the
   restore): saved fields are read again by `load`, so a write to the resource made meanwhile stays.
+- `subscribeSnapshot(listener)` calls `listener` whenever what `snapshot()` returns may have changed,
+  a save that covered typing included (it changes no field): a host that stores the snapshot to
+  survive a sleep stores it there, not on the hub's events alone.
 
 ## Writes
 

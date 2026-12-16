@@ -20,6 +20,8 @@ export {
   A2uiNode,
   childNodes,
   Fallback,
+  type SurfaceContext,
+  SurfaceCtx,
   useClientChanges,
   useOutcomes,
   useSignal,

@@ -319,7 +319,8 @@ function SurfaceCard({ props }: ComponentProps) {
   );
   if (chrome === "flat") return <div className="flex min-w-0 flex-col gap-3">{child}</div>;
   return (
-    <UiCard>
+    // shadcn's Card pads itself (`py-6`); the content's `p-4` is the one padding of a surface.
+    <UiCard className="gap-0 py-0">
       <CardContent className="p-4">{child}</CardContent>
     </UiCard>
   );

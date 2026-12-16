@@ -1,6 +1,6 @@
 {
   "name": "@statewalker/webrun-views",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": false,
   "type": "module",
   "description": "View objects an app publishes, served to every subscriber as A2UI surfaces through the statewalker A2UI profile.",

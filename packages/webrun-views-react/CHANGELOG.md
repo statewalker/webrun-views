@@ -1,5 +1,19 @@
 # @statewalker/webrun-views-react
 
+## 0.4.0
+
+### Minor Changes
+
+- Release of the changes since the last published version:
+  
+  - @statewalker/webrun-views crosses a breaking line
+
+### Patch Changes
+
+- 6301a4e: A surface's Card pads its content once: shadcn's Card adds `py-6` of its own, which stacked on the content's `p-4` and left an empty band above and below every surface.
+- Updated dependencies [6d7441e]
+  - @statewalker/webrun-views@0.3.0
+
 ## 0.3.1
 
 ### Patch Changes

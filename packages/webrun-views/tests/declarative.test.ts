@@ -259,6 +259,40 @@ describe("declarative views", () => {
       expect(store.get("f")).toBe("v2 written while asleep");
     });
 
+    it("a host storing the snapshot on subscribeSnapshot keeps the asleep write after typing", async () => {
+      // The host stores the snapshot on every change; an autosave that reloads the same text
+      // changes no field, so only subscribeSnapshot tells it the typing is saved now.
+      const store = new Map([["f", "v1"]]);
+      const views = editorViews(store);
+      let stored = views.snapshot();
+      views.subscribeSnapshot(() => {
+        stored = views.snapshot();
+      });
+      await views.open({ id: "e", type: "ed" });
+      views.hub.write({ id: "e", field: "text", value: "typed", by: "tab" });
+      await pause(20);
+      expect(store.get("f")).toBe("typed");
+      store.set("f", "v2 written while asleep");
+      const woken = editorViews(store);
+      await woken.restore(JSON.parse(JSON.stringify(stored)));
+      await pause(20);
+      expect(store.get("f")).toBe("v2 written while asleep");
+    });
+
+    it("subscribeSnapshot stops when its unsubscribe is called", async () => {
+      const store = new Map([["f", "v1"]]);
+      const views = editorViews(store);
+      let calls = 0;
+      const stop = views.subscribeSnapshot(() => calls++);
+      await views.open({ id: "e", type: "ed" });
+      expect(calls).toBeGreaterThan(0);
+      stop();
+      const before = calls;
+      views.hub.write({ id: "e", field: "text", value: "typed", by: "tab" });
+      await pause(20);
+      expect(calls).toBe(before);
+    });
+
     it("a snapshot from before unsaved typing was marked is read again too", async () => {
       const store = new Map([["f", "v2 written while asleep"]]);
       const woken = editorViews(store);

@@ -106,6 +106,7 @@ export class DeclarativeViews<C> {
   readonly #forms = new WeakMap<DeclarativeType<C>, A2uiForm<ViewObject>>();
   readonly #handled = new Set<string>();
   readonly #chains = new Map<string, Promise<unknown>>();
+  readonly #snapshotListeners = new Set<() => void>();
   /** A subscriber's writes to an object, and how many of them the last autosave covered. */
   readonly #edits = new Map<
     string,
@@ -225,6 +226,7 @@ export class DeclarativeViews<C> {
     const context = this.#o.actionContext?.(by) ?? this.#o.context;
     await run({ object: view, input, by, context });
     const saving = action === type.autosave;
+    const wasSaved = edits?.saved ?? 0;
     if (edits && saving) edits.saved = Math.max(edits.saved, covered);
     // Another action reloads too: typing not yet saved stays, as in `reload`.
     const typed =
@@ -232,6 +234,8 @@ export class DeclarativeViews<C> {
     await type.load(view, this.#o.context);
     if (typed) view.fields = typed;
     if (this.hub.get(object.id) === object) this.#sync(view, before, by);
+    // The typing is saved now: the snapshot drops it, whether or not a field changed.
+    if (edits && edits.saved > wasSaved) for (const l of this.#snapshotListeners) l();
   }
 
   /** A subscriber wrote a field: an `autosave` object runs its action once typing pauses. */
@@ -326,6 +330,19 @@ export class DeclarativeViews<C> {
   /** Removes the objects whose type is gone. */
   prune(): void {
     for (const o of this.hub.list()) if (!this.#o.types(o.type)) this.hub.remove(o.id);
+  }
+
+  /** Calls `listener` whenever what `snapshot()` returns may have changed: an object opened or
+   * removed, a field written, and a save that covered typing (which changes no field when the
+   * reload reads back what was typed). A host that stores the snapshot stores it here. Returns
+   * the function that stops it. */
+  subscribeSnapshot(listener: () => void): () => void {
+    this.#snapshotListeners.add(listener);
+    const off = this.hub.subscribe(() => listener());
+    return () => {
+      this.#snapshotListeners.delete(listener);
+      off();
+    };
   }
 
   /** Refs and subscriber fields: what brings the objects back (JSON). */

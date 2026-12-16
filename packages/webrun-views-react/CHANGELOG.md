@@ -1,5 +1,11 @@
 # @statewalker/webrun-views-react
 
+## 0.3.0
+
+### Minor Changes
+
+- ec7a9d7: `SurfaceCtx` and `SurfaceContext` are public: an app's own component reads the surface it draws in (its mirror, for run outcomes and transfers; its client, surface id and registry) with `useContext(SurfaceCtx)`, as the basic Button does.
+
 ## 0.2.0
 
 ### Minor Changes

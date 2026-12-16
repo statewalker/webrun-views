@@ -136,6 +136,8 @@ const files: FileFunctions = {
   `surfaceId`, `hints` (`sw_views` metadata), `readOnly`, `pathOf(prop)`, `write(prop, value)`.
 - `A2uiNode`, `childNodes`, `Fallback`, `useSignal`, `useClientChanges`, `useOutcomes` — for an app's
   containers and widgets.
+- `SurfaceCtx` (`SurfaceContext`) — the surface a component draws in: `useContext(SurfaceCtx)`
+  gives its `mirror` (run outcomes with `mirror.runOutcome`, transfers), `client`, `surfaceId`, `registry`.
 - `viewsCatalog(extra)`, `bindable(schema)`, `BASIC_COMPONENT_TYPES` — the web_core catalog.
 
 ## Related

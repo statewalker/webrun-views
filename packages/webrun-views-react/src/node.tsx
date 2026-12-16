@@ -33,6 +33,8 @@ export interface SurfaceContext {
   registry: ComponentRegistry;
 }
 
+/** The surface a component draws in: its mirror (run outcomes, transfers, previews), client,
+ * surface id and registry. An app's own component reads it with `useContext`. */
 export const SurfaceCtx = createContext<SurfaceContext | null>(null);
 
 /** A web_core signal's value, re-rendering when it changes. */

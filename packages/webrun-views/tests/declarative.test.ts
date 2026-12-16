@@ -279,6 +279,66 @@ describe("declarative views", () => {
       expect(store.get("f")).toBe("v2 written while asleep");
     });
 
+    it("a restored draft is in the stored snapshot before its autosave runs", async () => {
+      const store = new Map([["f", "v1"]]);
+      const woken = editorViews(store);
+      let stored = woken.snapshot();
+      woken.subscribeSnapshot(() => {
+        stored = woken.snapshot();
+      });
+      await woken.restore([{ id: "e", type: "ed", fields: { text: "draft" }, unsaved: true }]);
+      expect(stored).toEqual([
+        { id: "e", type: "ed", params: {}, fields: { text: "draft" }, unsaved: true },
+      ]);
+    });
+
+    it("a save whose reload fails still tells the host the typing is saved", async () => {
+      const store = new Map([["f", "v1"]]);
+      let failLoad = false;
+      const Editor: DeclarativeType<Ctx> = {
+        type: "ed",
+        fields: ["text"],
+        data: [],
+        load: async (v) => {
+          if (failLoad) throw new Error("reload failed");
+          v.fields.text = store.get("f");
+        },
+        components: () => [ui.text("root", "editor")],
+        actions: { save: async ({ object }) => void store.set("f", String(object.fields.text)) },
+        autosave: "save",
+      };
+      const views = new DeclarativeViews<Ctx>({
+        types: (t) => (t === "ed" ? Editor : undefined),
+        context: { store },
+        autosaveMs: 1,
+      });
+      let stored = views.snapshot();
+      views.subscribeSnapshot(() => {
+        stored = views.snapshot();
+      });
+      await views.open({ id: "e", type: "ed" });
+      failLoad = true;
+      views.hub.write({ id: "e", field: "text", value: "typed", by: "tab" });
+      await pause(20);
+      expect(store.get("f")).toBe("typed");
+      expect(stored).toEqual([{ id: "e", type: "ed", params: {}, fields: {} }]);
+    });
+
+    it("a throwing listener does not stop the others or the save", async () => {
+      const store = new Map([["f", "v1"]]);
+      const views = editorViews(store);
+      let calls = 0;
+      views.subscribeSnapshot(() => {
+        throw new Error("listener");
+      });
+      views.subscribeSnapshot(() => calls++);
+      await views.open({ id: "e", type: "ed" }).catch(() => {});
+      views.hub.write({ id: "e", field: "text", value: "typed", by: "tab" });
+      await pause(20);
+      expect(store.get("f")).toBe("typed");
+      expect(calls).toBeGreaterThan(0);
+    });
+
     it("subscribeSnapshot stops when its unsubscribe is called", async () => {
       const store = new Map([["f", "v1"]]);
       const views = editorViews(store);

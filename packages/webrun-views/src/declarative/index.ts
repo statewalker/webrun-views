@@ -226,16 +226,18 @@ export class DeclarativeViews<C> {
     const context = this.#o.actionContext?.(by) ?? this.#o.context;
     await run({ object: view, input, by, context });
     const saving = action === type.autosave;
-    const wasSaved = edits?.saved ?? 0;
-    if (edits && saving) edits.saved = Math.max(edits.saved, covered);
+    if (edits && saving && covered > edits.saved) {
+      edits.saved = covered;
+      // The typing is saved now: the snapshot drops it, whether or not a field changes, and
+      // even if the reload below fails.
+      this.#snapshotChanged();
+    }
     // Another action reloads too: typing not yet saved stays, as in `reload`.
     const typed =
       !saving && edits && edits.n > edits.saved ? structuredClone(view.fields) : undefined;
     await type.load(view, this.#o.context);
     if (typed) view.fields = typed;
     if (this.hub.get(object.id) === object) this.#sync(view, before, by);
-    // The typing is saved now: the snapshot drops it, whether or not a field changed.
-    if (edits && edits.saved > wasSaved) for (const l of this.#snapshotListeners) l();
   }
 
   /** A subscriber wrote a field: an `autosave` object runs its action once typing pauses. */
@@ -246,6 +248,8 @@ export class DeclarativeViews<C> {
     const edits = this.#edits.get(id) ?? { n: 0, saved: 0 };
     this.#edits.set(id, edits);
     edits.n++;
+    // Saved until now: the snapshot keeps the typing from here (a restored draft included).
+    if (edits.n === edits.saved + 1) this.#snapshotChanged();
     clearTimeout(edits.timer);
     edits.timer = setTimeout(() => {
       void this.#serial(id, async () => {
@@ -338,11 +342,24 @@ export class DeclarativeViews<C> {
    * the function that stops it. */
   subscribeSnapshot(listener: () => void): () => void {
     this.#snapshotListeners.add(listener);
-    const off = this.hub.subscribe(() => listener());
+    const off = this.hub.subscribe(() => this.#call(listener));
     return () => {
       this.#snapshotListeners.delete(listener);
       off();
     };
+  }
+
+  /** A snapshot listener; one that throws is reported and does not stop the others. */
+  #call(listener: () => void) {
+    try {
+      listener();
+    } catch (e) {
+      console.warn(`snapshot listener: ${(e as Error)?.message ?? e}`);
+    }
+  }
+
+  #snapshotChanged() {
+    for (const listener of this.#snapshotListeners) this.#call(listener);
   }
 
   /** Refs and subscriber fields: what brings the objects back (JSON). */

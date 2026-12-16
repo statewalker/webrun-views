@@ -1,5 +1,13 @@
 # @statewalker/webrun-views-react
 
+## 0.3.1
+
+### Patch Changes
+
+- Release of the changes since the last published version:
+  
+  - @statewalker/webrun-views ^0.2.0 -> ^0.2.1
+
 ## 0.3.0
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 {
   "name": "@statewalker/webrun-views-react",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": false,
   "type": "module",
   "description": "A React renderer of webrun-views surfaces on @a2ui/web_core, with a component registry apps extend.",

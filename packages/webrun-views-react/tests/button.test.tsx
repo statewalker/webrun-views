@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRegistry, SurfaceMirror, ViewsSurfaces } from "../src/index.js";
+import { createRegistry, runProblem, SurfaceMirror, ViewsSurfaces } from "../src/index.js";
 import { choresHub } from "./fixtures/chores.js";
 import { setup } from "./support.js";
 
@@ -29,5 +29,22 @@ describe("Button", () => {
     expect(button.getAttribute("data-variant")).toBe("ghost");
     expect(button.className).toMatch(/\bjustify-start\b/);
     expect(button.className).toMatch(/\bfont-normal\b/);
+  });
+});
+
+describe("runProblem", () => {
+  it("gives a handler's failure in its words, and keeps every other refusal as it is", () => {
+    expect(runProblem("unhandled: the handler failed: the disk is full")).toBe("the disk is full");
+    for (const other of [
+      "stale: changed by b since 3",
+      "interrupted: reconnected",
+      "unhandled: remove",
+      "gone: no action x",
+    ])
+      expect(runProblem(other)).toBe(other);
+  });
+
+  it("keeps the whole report when the handler gave no message", () => {
+    expect(runProblem("unhandled: the handler failed: ")).toBe("unhandled: the handler failed: ");
   });
 });

@@ -1,5 +1,5 @@
 // Test fixture: a chore list whose Remove (a borderless button, as a list row's action) fails in its
-// handler, and whose Clear (a default button) is refused as stale.
+// handler.
 
 import { defineViewType, ui, ViewHub, ViewObject } from "@statewalker/webrun-views";
 

@@ -134,7 +134,9 @@ const VARIANT = { primary: "default", borderless: "ghost", default: "outline" } 
  * reports it as `unhandled: the handler failed: <message>`), any other refusal as it is (`stale: …`,
  * `forbidden: …`), since that is what the runner can act on. */
 export function runProblem(error: string): string {
-  return error.replace(/^unhandled: the handler failed: /, "");
+  const message = error.replace(/^unhandled: the handler failed: /, "");
+  // a handler that failed without a message: the whole report, rather than nothing
+  return message.trim() ? message : error;
 }
 
 /** A button: pressing it runs its event through web_core, which resolves the event's context
@@ -170,7 +172,7 @@ function Button({ props, node, client, surfaceId }: ComponentProps) {
         size="sm"
         variant={variant}
         // a borderless button is a row's action (a list, a menu): compact, left-aligned, regular
-        className={cn(variant === "ghost" && "h-7 justify-start px-2 font-normal")}
+        className={cn(variant === "ghost" && "h-7 justify-start px-2 font-normal has-[>svg]:px-2")}
         disabled={busy}
         aria-busy={busy || undefined}
         onClick={() => void (typeof props.action === "function" ? props.action() : undefined)}

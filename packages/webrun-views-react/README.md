@@ -76,7 +76,8 @@ const registry = createRegistry().registerComponent("Gauge", Gauge, {
 - A Button runs its event through web_core, which resolves the event's context (the version
   shown, as `base`), and the mirror hands it to `ClientStub.run`. The run shows busy while out;
   a failed run, or one interrupted by a reconnection (its outcome unknown), shows next to the
-  button, to its runner only. A refused write shows on its surface, to its writer only, until a
+  button, to its runner only, a handler's failure in the handler's own words (`runProblem`). A
+  borderless button is a row's action: compact and left-aligned. A refused write shows on its surface, to its writer only, until a
   later write there through the mirror (`SurfaceMirror.write`, what components' `write` does) is
   accepted, or it is dismissed.
 - Validation is web_core's strict one, except that a component type the catalog lacks is
@@ -130,6 +131,7 @@ const files: FileFunctions = {
 - `FileFunctions`, `OpenedFile`, `UploadRequest`, `Transfers`, `FilePreview`, `PreviewBody`,
   `previewKind`, `renderMarkdown`, `accepts`, `formatSize`, `browserPickFiles` — files.
 - `PanelSurfaces`, `CardChrome` — surfaces drawn flat inside a panel.
+- `runProblem(error)` — what a failed run's status says to its runner.
 - `ComponentRegistry`, `createRegistry(extra)`, `basicComponents` — the components by type;
   `registerComponent(type, component, schema?)`, `register(catalog)`, `extend(catalog)`.
 - `ComponentProps` — what a registered component gets: resolved `props`, `node`, `client`,

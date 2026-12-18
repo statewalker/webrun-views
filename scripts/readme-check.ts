@@ -137,7 +137,14 @@ export function moduleSections(readme: string): Map<string, string[]> | undefine
   if (start < 0) return undefined;
   const sections = new Map<string, string[]>();
   let current: string[] | undefined;
+  // A bullet wrapped over several lines is read as one line.
+  const joined: string[] = [];
   for (const line of lines.slice(start + 1)) {
+    const last = joined.length - 1;
+    if (/^\s+\S/.test(line) && joined[last]?.startsWith("- ")) joined[last] += ` ${line.trim()}`;
+    else joined.push(line);
+  }
+  for (const line of joined) {
     if (/^#{1,2}\s/.test(line)) break;
     const heading = /^###\s+`([^`]+)`/.exec(line);
     if (heading) {

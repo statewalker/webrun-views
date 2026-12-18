@@ -20,6 +20,20 @@ describe("README.md", () => {
     expect(readmeProblems(spec)).toEqual([]);
   });
 
+  it("reports a listed name the package lacks, an export left out, a module with no section", () => {
+    const readme = readFileSync(join(spec.dir, "README.md"), "utf8")
+      .replace("- `isEmptyValue` —", "- `isEmptyValue`, `noSuchName`, `serve` —")
+      .replace("`walkTree`,", "")
+      .replace("### `bindings`", "### `binding`");
+    expect(readmeProblems(spec, readme)).toEqual([
+      "`walkTree` (module `a2ui`) is not listed in the README",
+      "module `bindings` has no section `### `bindings`` under ## Modules",
+      "`noSuchName` is listed under `objects` but the package does not export it",
+      "`serve` is listed under `objects` but is exported by `wire`",
+      "README section `binding` names no public module",
+    ]);
+  });
+
   it("reads the exports the entry points have at runtime", async () => {
     const parsed = publicModules(spec).flatMap((m) => m.exports);
     const runtime = [

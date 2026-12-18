@@ -1,81 +1,155 @@
 # @statewalker/webrun-views
 
-View objects an app publishes, served to every subscriber (a renderer, a CLI, an agent) as A2UI
-surfaces through the statewalker A2UI profile. Subscribers never see the objects: one object is one
-surface. Decided in statewalker-root's ADRs `ui-objects-and-shared-views` and
-`a2ui-profile-the-one-wire`; the terms are in this repository's `GLOSSARY.md`.
+Serves the view objects an app publishes to every subscriber (a React renderer, a CLI, an agent)
+as A2UI surfaces over one wire, the statewalker A2UI profile: use it when the same UI must be
+shown, edited concurrently and run by people and agents alike, whatever renders it.
+
+Subscribers never see the objects: one object is one surface, and the hub checks, orders and
+broadcasts every write and action. It depends on no engine, platform or renderer; the React
+renderer is `@statewalker/webrun-views-react`. Used by statewalker-platform (`core.a2ui` and the
+platform prototype) and statewalker-fsm. Decided in statewalker-root's ADRs
+`ui-objects-and-shared-views` and `a2ui-profile-the-one-wire`; the terms are in this repository's
+`GLOSSARY.md`.
 
 ```sh
 pnpm add @statewalker/webrun-views
 ```
 
-## Usage
+## Example
+
+A view object, its view type, a hub serving it, and a client stub that writes, runs the action and
+reads the surface as text (this is `tests/readme-example.test.ts`, compiled and run by the tests):
 
 ```ts
 import {
   ClientStub,
   defineViewType,
   serve,
+  surfaceText,
   ui,
   ViewHub,
   ViewObject,
 } from "@statewalker/webrun-views";
+import { afterAll, expect, it } from "vitest";
 
-class Note extends ViewObject {
-  override type = "Note";
-  constructor(id: string, text: string) {
+// A view object: a field people type in, one only the app writes, and an action.
+class Greeting extends ViewObject {
+  override type = "Greeting";
+  constructor(id: string) {
     super(id);
-    this.data = { text };
+    this.addField("name", { type: "string", title: "Name" }, "");
+    this.addField("greeting", { type: "string" }, "");
+    this.addAction("greet", "Greet");
   }
 }
 
-const NoteType = defineViewType<Note>({
-  type: "Note",
-  create: (id) => new Note(id, ""),
+// Its view type: how to create one, and the A2UI surface it is served as.
+const GreetingType = defineViewType<Greeting>({
+  type: "Greeting",
+  create: (id) => new Greeting(id),
   a2ui: {
-    fields: {},
-    data: (note) => ({ text: note.data.text }),
-    components: () => [ui.card("root", "text"), ui.text("text", { "@path": "/text" })],
+    fields: { "/name": "name", "/greeting": "greeting" }, // data path → field
+    components: () => [
+      ui.card("root", "body"),
+      ui.column("body", ["name", "greet", "text"]),
+      ui.textField("name", "/name", "Name", { type: "string" }),
+      ...ui.button("greet", "Greet", "greet", { primary: true }),
+      ui.text("text", { "@path": "/greeting" }),
+    ],
   },
 });
 
-const hub = new ViewHub({ Note: NoteType });
-const { port1, port2 } = new MessageChannel();
+const hub = new ViewHub(
+  { Greeting: GreetingType },
+  { access: { canWrite: (by, _object, field) => by === "app" || field !== "greeting" } },
+);
+hub.handle("Greeting", "greet", ({ hub, object }) => {
+  const value = `Hello, ${object.value("name")}!`;
+  hub.write({ id: object.id, field: "greeting", value, by: "app" });
+  return undefined; // or { refusal: "invalid", detail }
+});
+hub.publish(new Greeting("hello"));
+
+const { port1, port2 } = new MessageChannel(); // or a Worker, or a wrapped WebSocket
 serve(hub, port1); // the server stub, one per connection
-const client = new ClientStub("cli-1").connect(port2); // says hello, then receives surfaces
-hub.publish(new Note("note", "Hello")); // createSurface + updateComponents + updateDataModel
-hub.remove("note"); // deleteSurface
+const client = new ClientStub("cli-1").connect(port2); // says hello, then receives the surface
+await client.write("hello", "/name", "Ada"); // { accepted: true, seq }
+await client.run("hello", { name: "greet", context: {} }); // { accepted: true, seq }
+console.log(surfaceText(client, "hello"));
+// ┌─ hello
+// │ Name: [Ada]
+// │ [▶ Greet]
+// │ Hello, Ada!
+// └─
 ```
 
-## Declarative view types
+- `serve(hub, port)` is the server stub, one per connection; the `ClientStub` is a subscriber's
+  end. Both talk over any `Port` (a MessagePort, a Worker, a wrapped WebSocket).
+- `hub.publish` sends `createSurface`, `updateComponents` and `updateDataModel` to every
+  connection whose subscriber may see the object; `hub.remove` sends `deleteSurface`.
+- A view type's `components` and `data` are read when a surface opens. Later changes reach
+  subscribers as field writes: a subscriber's (`client.write`) or the app's (`hub.write`, as in
+  the handler above).
 
-`@statewalker/webrun-views/declarative` runs view types described as plain data, for objects
-reloaded from a resource (an editor). `defineViewType` stays the way for objects with their own
-state (a run, a request). Both run on one `ViewHub`.
+## Two styles of view type
+
+**`defineViewType`**, for objects with their own state (a run, a request, a form): a class
+extending `ViewObject` declares its fields (`addField(name, schema, value, policy)`, the policy
+`draft`, `versioned` or `continuous`) and actions (`addAction(name, label, enabled, { submit })`),
+and the view type gives `create(id)` and its A2UI form: `fields` (data path → field), `data`
+(read-only values beside them), `components` and `events` (A2UI event → action; by default an
+event runs the action of its name). An object whose type is not in the hub's types is served with
+a generic form (a TextField per field, a Button per action).
+
+**Declarative view types** (`@statewalker/webrun-views/declarative`), for objects reloaded from a
+resource (an editor): plain data over a copy of the object's values. Both styles run on one
+`ViewHub`. This is `tests/readme-declarative.test.ts`:
 
 ```ts
+import { serve, ui } from "@statewalker/webrun-views";
 import { type DeclarativeType, DeclarativeViews } from "@statewalker/webrun-views/declarative";
+import { expect, it } from "vitest";
 
-const Note: DeclarativeType<Ctx> = {
-  type: "note",
+// The host's context: what `load` and the actions read and write resources with.
+interface Files {
+  read(uri: string): Promise<string>;
+  write(uri: string, text: string): Promise<void>;
+}
+
+const Editor: DeclarativeType<Files> = {
+  type: "editor",
   fields: ["text"], // subscribers write these (drafts)
   data: ["title"], // only the app writes these
-  load: async (view, ctx) => {
-    view.data.title = await ctx.title(view.params.uri);
+  async load(view, files) {
+    view.data.title = view.params.uri;
+    view.fields.text = await files.read(view.params.uri);
   },
-  components: () => [ui.column("root", ["title", "text"]) /* … */],
+  components: () => [
+    ui.column("root", ["title", "text"]),
+    ui.text("title", { "@path": "/title" }),
+    ui.textField("text", "/text", "Text", { type: "string" }, { long: true }),
+  ],
   actions: {
-    save: async ({ object, context }) => context.save(object.params.uri, object.fields.text),
+    save: ({ object, context }) => context.write(object.params.uri, object.fields.text),
   },
-  watches: (view, uri) => uri === view.params.uri,
-  autosave: "save",
+  watches: (view, uri) => uri === view.params.uri, // reloaded by `resourceChanged(uri)`
+  autosave: "save", // runs once a subscriber's typing pauses
+};
+
+const store = new Map([["notes/a.md", "# A"]]);
+const files: Files = {
+  read: async (uri) => store.get(uri) ?? "",
+  write: async (uri, text) => void store.set(uri, text),
 };
 const views = new DeclarativeViews({
-  types: (t) => (t === "note" ? Note : undefined),
-  context: ctx,
+  types: (type) => (type === "editor" ? Editor : undefined),
+  context: files,
 });
-await views.open({ id: "n1", type: "note", params: { uri } });
-serve(views.hub, port);
+await views.open({ id: "a", type: "editor", params: { uri: "notes/a.md" } });
+const { port1 } = new MessageChannel();
+serve(views.hub, port1); // a ViewHub like any other
+const saved = views.snapshot(); // [{ id: "a", type: "editor", params, fields: {} }]: store it,
+// and `views.restore(saved)` reopens the objects after a restart
 ```
 
 - `load` and the actions work on a plain copy `{ id, type, params, data, fields }`; what they
@@ -84,15 +158,16 @@ serve(views.hub, port);
 - `C` is the host's context (`context`, or `actionContext(by)` per run). Nothing of the host is
   known here.
 - `readOnly(clientId)`: subscribers that write no field and run no action.
-- `autosave`: the action runs once a subscriber's typing pauses (`autosaveMs`); until then, a
-  reload keeps what was typed, and "close" saves first.
-- `resourceChanged(uri)` reloads the objects whose `watches` match; `snapshot()` / `restore()` keep
-  the refs and the subscriber fields, and each object reloads its data when reopened. An
-  `autosave` object keeps its fields only while they hold unsaved typing (then autosaved after the
-  restore): saved fields are read again by `load`, so a write to the resource made meanwhile stays.
-- `subscribeSnapshot(listener)` calls `listener` whenever what `snapshot()` returns may have changed,
-  a save that covered typing included (it changes no field): a host that stores the snapshot to
-  survive a sleep stores it there, not on the hub's events alone.
+- `autosave`: the action runs once a subscriber's typing pauses (`autosaveMs`, 500 ms by default);
+  until then, a reload keeps what was typed, and "close" saves first.
+- `resourceChanged(uri)` reloads the objects whose `watches` match; `prune()` removes the objects
+  whose type is gone; `snapshot()` / `restore()` keep the refs and the subscriber fields, and each
+  object reloads its data when reopened. An `autosave` object keeps its fields only while they
+  hold unsaved typing (then autosaved after the restore): saved fields are read again by `load`,
+  so a write to the resource made meanwhile stays.
+- `subscribeSnapshot(listener)` calls `listener` whenever what `snapshot()` returns may have
+  changed, a save that covered typing included (it changes no field): a host that stores the
+  snapshot to survive a sleep stores it there, not on the hub's events alone.
 
 ## Writes
 
@@ -342,17 +417,123 @@ const hub = new ViewHub(types, {
   that connection (`deleteSurface`), and one a change shows is opened. What may be written is
   decided when a surface opens; a write is always checked when it arrives.
 
-## Folders
+## Frames
 
-- `objects`: `ViewObject`, `Field`, `Action`, `defineViewType`.
-- `hub`: `ViewHub`, which publishes and removes objects, checks and applies writes and runs
-  actions, in one ordered sequence.
-- `wire`: the server stub `serve` and the `ClientStub`, over a MessagePort-like `Port`; a
-  frame's text is `frameText` / `parseFrameText`, sent with `sendFrame` and read with `onFrames`
-  (for an adapter that rewrites frames between a port and a stub).
-- `a2ui`: the profile's constants and frames, the `ui.*` component helpers (their ids are always
-  UAX #31 identifiers), the generic fallback form of an object with no declared view type, and
-  the DOM-free surface tree resolver with the checks' evaluation, and the text rendering.
-- `forms`: `formFromSchema`, `inputSchema`, `toInput`, `fromInput`: schema forms.
-- `bindings`: `ContinuousBinding` and `bindSurfaceValue`, the DOM-free binding of a widget to a
-  continuous field.
+A frame crosses a port as JSON text, and only `wire/port.ts` encodes and decodes it:
+`frameText(frame)` and `parseFrameText(text)` (undefined for text that is not JSON),
+`sendFrame(port, frame)` and `onFrames(port, handle)` (text that is not JSON is dropped). An
+adapter that rewrites frames between a port and a stub (a relay, a recorder) uses these four
+rather than its own `JSON.stringify`. The frames are A2UI 1.0's (`ServerFrame`, `ActionFrame`)
+plus the profile's `hello` and `setData` calls (`ClientFrame`).
+
+## Modules
+
+Every name the package exports, by module (`src/<module>`). `tests/readme.test.ts` fails when this
+list and the entry points (`src/index.ts`, `src/declarative/index.ts`) differ.
+
+### `objects`
+
+View objects and view types.
+
+- `ViewObject` — a reactive, serializable object an app publishes: `id`, `type`, `version`,
+  `title`, `data`, `fields`, `actions`; `addField`, `addAction`, `value(field)`, `toJSON`,
+  `fromJSON`.
+- `Field`, `Action` — a writable value (`name`, `label`, `schema`, `value`, `policy`,
+  `required`) and a named act (`name`, `label`, `enabled`, `submit`).
+- `FieldPolicy` — `"draft" | "versioned" | "continuous"`.
+- `FieldSchema` — the subset of JSON Schema a field is typed by.
+- `JsonObject` — a plain JSON object.
+- `ViewType`, `ViewTypes`, `defineViewType` — a kind of view object (`type`, `create(id)`,
+  `a2ui`), view types by name, and the typed identity that declares one.
+- `draftProblem`, `submitProblem`, `continuousProblem` — why a value cannot be a field's draft,
+  submitted value or continuous value (undefined when it can).
+- `isEmptyValue` — absent, null or empty text.
+
+### `hub`
+
+The authority over published view objects.
+
+- `ViewHub` — publishes and removes objects (`publish`, `remove`, `get`, `list`), checks and
+  applies writes (`write`) and runs (`run`, `handle`) in one ordered sequence (`seq`), broadcasts
+  them (`subscribe`), and serializes (`serialize`, `ViewHub.restore`).
+- `ViewHubOptions` — `{ access }`.
+- `ViewHubEvent` — a change: `published`, `field` (with its writer and `cause`), `removed`.
+- `FieldWrite`, `ActionRun` — a write of one field's whole value, a run of an action.
+- `Outcome`, `Refusal` — a write's or run's answer, and the refusal codes (`stale`, `invalid`,
+  `not-writable`, `gone`, `disabled`, `unhandled`).
+- `ActionHandler`, `ActionContext`, `ActionRefusal` — an action's handler, what it gets
+  (`hub`, `object`, `input`, `by`), and how it refuses.
+- `AccessPolicy` — `canSee`, `canWrite`, `canRun`, asked per subscriber and per writer.
+
+### `wire`
+
+The stubs and the frame codec.
+
+- `serve`, `ServeOptions` — the server stub over a port: `clientId` puts the server's own id in
+  place of the claimed one, `catalogId`, `onFrame` (every frame in and out, for logs).
+- `ClientStub`, `ClientStubOptions` — a subscriber's end: `connect`, `surfaceIds`, `surface`,
+  `write`, `run`, `hasPending`, `serverModel`, `refusals`, `lastRun`, `onChange`.
+- `ClientSurface`, `ClientChange` — a surface as the client stub holds it, and what changed.
+- `WriteOutcome`, `RunOutcome`, `WriteRefusal` — a write's answer (`coalesced` when replaced
+  before it was sent), a run's (`interrupted` by a reconnection), a refused write kept in
+  `refusals`.
+- `ActionEvent` — an A2UI event to run on a surface.
+- `Port` — what the stubs talk over: `postMessage` and "message" events.
+- `frameText`, `parseFrameText`, `sendFrame`, `onFrames` — the frame codec (see "Frames").
+
+### `a2ui`
+
+The A2UI profile: its constants and frames, the component builders, a view type's form, and
+reading surfaces without a renderer.
+
+- `ui` — the component builders: `card`, `row`, `column`, `text`, `divider`, `image`, `notice`,
+  `textField`, `choicePicker`, `checkBox`, `button`, `callButton`, `action`, `component` (ids
+  are always UAX #31 identifiers).
+- `bind`, `DataBinding`, `Bound` — a binding `{ "@path": path }`, and a value or a binding.
+- `Children` — a container's children: ids, or a template drawn once per item of an array.
+- `A2uiComponent`, `ButtonVariant`, `FunctionCall` — A2UI 1.0's component, Button variants and a
+  function call in a property.
+- `A2uiForm` — a view type's A2UI form: `components`, `fields`, `data`, `events`.
+- `A2UI_VERSION`, `VIEWS_CATALOG_ID`, `PROFILE_KEY`, `VERSION_PATH`, `SET_DATA` — the profile's
+  constants: `"1.0"`, the catalog the surfaces name, `sw_views`, `/meta/version`, `setData`.
+- `SurfaceProfile`, `ActionProfile` — the profile in a surface's and an action's metadata.
+- `ServerFrame`, `ClientFrame`, `Hello`, `CallAgentFunction`, `ActionFrame` — the frames.
+- `SetDataArgs`, `WriteAck`, `parseCallId` — a write's arguments and answer, and a call id
+  `<session>-<n>`.
+- `ActionStatus`, `actionStatusPath` — a run's outcome at `/meta/actions/<event>`.
+- `resolveSurface`, `SurfaceContent`, `SurfaceNode`, `CheckResult`, `walkTree`,
+  `evaluateCheck` — the DOM-free surface tree (see "Reading surfaces without a renderer").
+- `surfaceText`, `clientText`, `TextClient`, `TextOptions`, `TextContext`, `ComponentText` — the
+  text rendering (see "Text rendering").
+
+### `forms`
+
+Schema forms (see "Schema forms").
+
+- `formFromSchema`, `FormOptions`, `SchemaForm` — the inputs of a JSON Schema object's
+  properties, `{ ids, components }`.
+- `FormSchema`, `FormProperty`, `FormValueProperty`, `FormFilesProperty` — the schema a form is
+  generated from.
+- `inputSchema`, `toInput`, `fromInput` — what an input holds, and a value to and from it.
+- `formInputPath` — the data path of a property's input.
+
+### `bindings`
+
+The DOM-free binding of a widget to a continuous field (see "Continuous binding").
+
+- `bindSurfaceValue`, `SurfaceBinding`, `SurfaceBindingOptions` — binds a widget to a surface's
+  continuous field through a client stub.
+- `ContinuousBinding`, `ContinuousBindingOptions` — the binding itself: `begin`, `move`, `end`,
+  `remote`, `setFollow`, `quiet`.
+
+### `declarative`
+
+`@statewalker/webrun-views/declarative`: declarative view types (see "Two styles of view type").
+
+- `DeclarativeViews`, `DeclarativeViewsOptions` — runs the types on its `hub`: `open`, `get`,
+  `reload`, `resourceChanged`, `remove`, `prune`, `snapshot`, `restore`, `subscribeSnapshot`.
+- `DeclarativeType` — a type as data: `fields`, `data`, `load`, `components`, `actions`,
+  `watches`, `autosave`.
+- `DeclarativeActionContext` — what an action gets: `object`, `input`, `by`, `context`.
+- `ViewCopy`, `ViewRef`, `DeclarativeSnapshot` — the copy `load` and actions work on, how to open
+  an object, and what brings the objects back.

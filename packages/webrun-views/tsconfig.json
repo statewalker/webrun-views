@@ -22,7 +22,12 @@
     "declaration": true,
     "declarationMap": true,
     "sourceMap": true,
-    "noEmit": true
+    "noEmit": true,
+    // The README example imports the package by name, as an app does.
+    "paths": {
+      "@statewalker/webrun-views": ["./src/index.ts"],
+      "@statewalker/webrun-views/declarative": ["./src/declarative/index.ts"]
+    }
   },
   "include": ["./src", "./tests"],
   "exclude": ["node_modules", "dist"]

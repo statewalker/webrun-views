@@ -12,7 +12,7 @@ const spec: ReadmeSpec = {
     "@statewalker/webrun-views": "src/index.ts",
     "@statewalker/webrun-views/declarative": "src/declarative/index.ts",
   },
-  examples: ["tests/readme-example.test.ts"],
+  examples: ["tests/readme-example.test.ts", "tests/readme-declarative.test.ts"],
 };
 
 describe("README.md", () => {

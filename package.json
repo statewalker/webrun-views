@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.16.1",
-  "description": "View objects served as A2UI surfaces through the statewalker A2UI profile, and their React renderer",
+  "description": "View objects an app publishes, served as A2UI surfaces to every subscriber (a React renderer, a CLI, an agent) through the statewalker A2UI profile, and a React renderer of those surfaces: use it when people and agents share one UI, whatever draws it.",
   "bugs": {
     "url": "https://github.com/statewalker/webrun-views/issues"
   },

@@ -53,6 +53,13 @@ describe("the repository's README.md", () => {
     return Object.keys(manifest.exports).map((key) => manifest.name + key.slice(1));
   });
 
+  it("starts with the sentence the repository's description repeats (package.json)", () => {
+    const manifest = JSON.parse(
+      readFileSync(join(import.meta.dirname, "../../../package.json"), "utf8"),
+    ) as { description: string };
+    expect(readme.split("\n")[2]).toBe(manifest.description);
+  });
+
   it("names every package and entry point", () => {
     const missing = packages.flat().filter((specifier) => !readme.includes(`\`${specifier}\``));
     expect(missing).toEqual([]);

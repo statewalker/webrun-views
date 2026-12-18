@@ -24,7 +24,9 @@
     "sourceMap": true,
     "noEmit": true,
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      // The README example imports the package by name, as an app does.
+      "@statewalker/webrun-views-react": ["./src/index.ts"]
     }
   },
   "include": ["./src", "./tests"],

@@ -288,7 +288,14 @@ describe("declarative views", () => {
       });
       await woken.restore([{ id: "e", type: "ed", fields: { text: "draft" }, unsaved: true }]);
       expect(stored).toEqual([
-        { id: "e", type: "ed", params: {}, fields: { text: "draft" }, unsaved: true },
+        {
+          id: "e",
+          type: "ed",
+          params: {},
+          fields: { text: "draft" },
+          unsaved: true,
+          base: { text: "v1" },
+        },
       ]);
     });
 

@@ -153,18 +153,24 @@ const saved = views.snapshot(); // [{ id: "a", type: "editor", params, fields: {
 ```
 
 - `load` and the actions work on a plain copy `{ id, type, params, data, fields }`; what they
-  change is written back by "app", so every connection gets only the changed paths. Every action
-  reloads the object after it runs; "close" is every object's action.
+  change is written back by "app", so every connection gets only the changed paths. Those writes
+  are compare-and-set: a key lands only if the object still holds the value the action or reload
+  started from, so a subscriber's write made while it ran stands. Every action reloads the object
+  after it runs; "close" is every object's action.
 - `C` is the host's context (`context`, or `actionContext(by)` per run). Nothing of the host is
   known here.
 - `readOnly(clientId)`: subscribers that write no field and run no action.
 - `autosave`: the action runs once a subscriber's typing pauses (`autosaveMs`, 500 ms by default);
-  until then, a reload keeps what was typed, and "close" saves first.
+  until then, a reload keeps what was typed, and "close" saves first. When a reload finds the
+  resource changed under typing not yet saved, autosave stops and the object shows a conflict
+  (`/conflict`, drawn by `conflictBanner`): `keepMine` saves the typing over the change,
+  `takeTheirs` drops it. "close" during a conflict saves nothing.
 - `resourceChanged(uri)` reloads the objects whose `watches` match; `prune()` removes the objects
   whose type is gone; `snapshot()` / `restore()` keep the refs and the subscriber fields, and each
   object reloads its data when reopened. An `autosave` object keeps its fields only while they
-  hold unsaved typing (then autosaved after the restore): saved fields are read again by `load`,
-  so a write to the resource made meanwhile stays.
+  hold unsaved typing (then autosaved after the restore, or a conflict when the resource changed
+  while asleep): saved fields are read again by `load`, so a write to the resource made meanwhile
+  stays.
 - `subscribeSnapshot(listener)` calls `listener` whenever what `snapshot()` returns may have
   changed, a save that covered typing included (it changes no field): a host that stores the
   snapshot to survive a sleep stores it there, not on the hub's events alone.
@@ -537,3 +543,7 @@ The DOM-free binding of a widget to a continuous field (see "Continuous binding"
 - `DeclarativeActionContext` — what an action gets: `object`, `input`, `by`, `context`.
 - `ViewCopy`, `ViewRef`, `DeclarativeSnapshot` — the copy `load` and actions work on, how to open
   an object, and what brings the objects back.
+- `conflictBanner`, `DeclarativeConflict` — an autosave type's conflict: when its resource changes
+  while typing is unsaved, autosave stops and `/conflict` holds one item until the `keepMine`
+  action saves the typing over it or `takeTheirs` drops the typing and reads it again;
+  `conflictBanner(id)` draws that item with "Keep mine" and "Take theirs" buttons.

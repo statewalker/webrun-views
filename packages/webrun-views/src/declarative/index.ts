@@ -8,13 +8,19 @@
 //   - `load` and the actions work on a plain copy, `{ id, type, params, data, fields }`; what they
 //     changed is written back through `hub.write` by "app", so every connection gets that path;
 //   - every action is bound with `hub.handle`, and "close" removes the object;
+//   - the app's writes are compare-and-set: a key lands only if the object still holds the value
+//     the action or reload started from, so a subscriber's write made meanwhile stands;
 //   - an `autosave` action runs once a subscriber's typing pauses; until it has run, a reload
 //     keeps what was typed;
-//   - the snapshot (refs and subscriber fields; for an autosave object, only unsaved typing)
-//     reopens the objects, each reloading its data.
+//   - when a reload finds the resource changed while typing is unsaved, autosave stops and the
+//     object shows a conflict at `/conflict` (`conflictBanner` draws it), settled by its
+//     "keepMine" or "takeTheirs" action;
+//   - the snapshot (refs and subscriber fields; for an autosave object, only unsaved typing and
+//     what it was typed over) reopens the objects, each reloading its data.
 
 import type { A2uiForm } from "../a2ui/form.js";
 import type { A2uiComponent } from "../a2ui/profile.js";
+import { ui } from "../a2ui/ui.js";
 import { ViewHub } from "../hub/view-hub.js";
 import { ViewObject } from "../objects/view-object.js";
 
@@ -62,7 +68,8 @@ export interface DeclarativeType<C> {
   actions?: Readonly<Record<string, (ctx: DeclarativeActionContext<C>) => Promise<void>>>;
   /** Whether a change of this resource reloads the object (default: never). */
   watches?(view: ViewCopy, uri: string): boolean;
-  /** The action a subscriber's writes run by themselves once typing pauses (an editor's `save`). */
+  /** The action a subscriber's writes run by themselves once typing pauses (an editor's `save`).
+   * Such a type also gets the `conflict` value and the "keepMine" and "takeTheirs" actions. */
   autosave?: string;
 }
 
@@ -81,7 +88,39 @@ export interface DeclarativeViewsOptions<C> {
 /** What brings the objects back. An `autosave` object keeps its fields only while they hold
  * typing not yet saved (`unsaved`): saved ones are read again by `load`, so a write made to the
  * resource meanwhile is not overwritten. */
-export type DeclarativeSnapshot = (ViewRef & { fields: Json; unsaved?: boolean })[];
+export type DeclarativeSnapshot = (ViewRef & {
+  fields: Json;
+  unsaved?: boolean;
+  /** With `unsaved`: the fields as `load` last read them, what the typing was made over. A
+   * restore that reads something else finds a conflict instead of saving over it. */
+  base?: Json;
+})[];
+
+/** An autosave object's conflict, at `/conflict`: empty, or one item while the resource changed
+ * under typing not yet saved (a list, so a template draws the banner only then). */
+export type DeclarativeConflict = { message: string }[];
+
+/** The value, actions and message of a conflict. */
+const CONFLICT = "conflict";
+const KEEP_MINE = "keepMine";
+const TAKE_THEIRS = "takeTheirs";
+const CONFLICT_MESSAGE =
+  "Changed elsewhere while you were typing. Keep your version, or take theirs?";
+
+/** The banner of an autosave object's conflict, drawn only while there is one: its message and
+ * the "Keep mine" and "Take theirs" buttons. Put `id` among a container's children. */
+export function conflictBanner(id = "conflict"): A2uiComponent[] {
+  const n = (part: string) => `${ui.id(id)}${part}`;
+  return [
+    ui.column(id, { componentId: n("Item"), path: `/${CONFLICT}` }),
+    ui.card(n("Item"), n("Body")),
+    ui.column(n("Body"), [n("Message"), n("Actions")]),
+    ui.notice(n("Message"), "message"),
+    ui.row(n("Actions"), [n("Keep"), n("Take")]),
+    ...ui.button(n("Keep"), "Keep mine", KEEP_MINE, { primary: true, base: false }),
+    ...ui.button(n("Take"), "Take theirs", TAKE_THEIRS, { base: false }),
+  ];
+}
 
 /** An opened object: a ViewObject that remembers its params. */
 class DeclaredObject extends ViewObject {
@@ -112,6 +151,8 @@ export class DeclarativeViews<C> {
     string,
     { n: number; saved: number; timer?: ReturnType<typeof setTimeout> }
   >();
+  /** An autosave object's fields as `load` last read them: what typing not yet saved is over. */
+  readonly #loaded = new Map<string, Json>();
 
   constructor(options: DeclarativeViewsOptions<C>) {
     this.#o = options;
@@ -137,6 +178,7 @@ export class DeclarativeViews<C> {
       if (event.kind === "removed") {
         clearTimeout(this.#edits.get(event.id)?.timer);
         this.#edits.delete(event.id);
+        this.#loaded.delete(event.id);
       }
     });
   }
@@ -147,6 +189,11 @@ export class DeclarativeViews<C> {
       const keys = [...(type.fields ?? []), ...type.data];
       // The profile keeps the version and action statuses under /meta.
       if (keys.includes("meta")) throw new Error(`View type "${type.type}": "meta" is reserved`);
+      if (type.autosave) {
+        if (keys.includes(CONFLICT))
+          throw new Error(`View type "${type.type}": "${CONFLICT}" is reserved`);
+        keys.push(CONFLICT);
+      }
       form = {
         fields: Object.fromEntries(keys.map((k) => [`/${k}`, k])),
         components: (o) => type.components(this.#copy(o)).flat(),
@@ -179,11 +226,17 @@ export class DeclarativeViews<C> {
     return next;
   }
 
-  /** Writes back what changed in `view` since `before`, as the app. */
+  /** Writes back what changed in `view` since `before`, as the app: compare-and-set, so a key
+   * someone wrote since `before` keeps that write. */
   #sync(view: ViewCopy, before: ViewCopy, cause?: string) {
+    const object = this.hub.get(view.id);
+    if (!object) return;
     for (const part of ["data", "fields"] as const)
       for (const [field, value] of Object.entries(view[part]))
-        if (!same(value, before[part][field]))
+        if (
+          !same(value, before[part][field]) &&
+          same(object.fields[field]?.value ?? null, before[part][field] ?? null)
+        )
           this.hub.write({
             id: view.id,
             field,
@@ -193,8 +246,13 @@ export class DeclarativeViews<C> {
           });
   }
 
+  #actions(type: DeclarativeType<C>): string[] {
+    const own = [...Object.keys(type.actions ?? {}), "close"];
+    return type.autosave ? [...new Set([...own, KEEP_MINE, TAKE_THEIRS])] : own;
+  }
+
   #bind(type: DeclarativeType<C>) {
-    for (const action of [...Object.keys(type.actions ?? {}), "close"]) {
+    for (const action of this.#actions(type)) {
       const key = `${type.type}/${action}`;
       if (this.#handled.has(key)) continue;
       this.#handled.add(key);
@@ -203,9 +261,25 @@ export class DeclarativeViews<C> {
           if (action === "close") {
             // What was typed and not yet saved is saved before the object goes.
             const edits = this.#edits.get(object.id);
+            // During a conflict, what was written elsewhere stands.
             const save = this.#o.types(object.type)?.autosave;
-            if (save && edits && edits.n > edits.saved) await this.#act(object, save, {}, APP);
+            if (save && edits && edits.n > edits.saved && !this.#inConflict(object.id))
+              await this.#act(object, save, {}, APP);
             this.hub.remove(object.id);
+          } else if (action === KEEP_MINE && type.autosave) {
+            // The typing is written over theirs: the save runs, conflict or not.
+            this.#setConflict(object.id, false);
+            await this.#act(object, type.autosave, {}, by);
+          } else if (action === TAKE_THEIRS && type.autosave) {
+            // The typing is dropped, and the resource read again.
+            const edits = this.#edits.get(object.id);
+            if (edits) {
+              clearTimeout(edits.timer);
+              edits.saved = edits.n;
+              this.#snapshotChanged();
+            }
+            this.#setConflict(object.id, false);
+            await this.#reload(object.id, true);
           } else await this.#act(object, action, input, by);
           return undefined;
         }),
@@ -233,11 +307,51 @@ export class DeclarativeViews<C> {
       this.#snapshotChanged();
     }
     // Another action reloads too: typing not yet saved stays, as in `reload`.
-    const typed =
-      !saving && edits && edits.n > edits.saved ? structuredClone(view.fields) : undefined;
+    const kept = structuredClone(view.fields);
     await type.load(view, this.#o.context);
-    if (typed) view.fields = typed;
-    if (this.hub.get(object.id) === object) this.#sync(view, before, by);
+    if (this.hub.get(object.id) !== object) return;
+    this.#loadedInto(object.id, type, view, kept, saving);
+    this.#sync(view, before, by);
+  }
+
+  /** After `load` read the resource into `view`: an autosave object remembers what it read, and
+   * keeps typing not yet saved (`kept`, what the object held before) over it. Then a resource
+   * changed under the typing is a conflict; one that now reads as the typing ends it. After the
+   * object's own save (`saved`), what `load` read is the object's own write. */
+  #loadedInto(id: string, type: DeclarativeType<C>, view: ViewCopy, kept: Json, saved: boolean) {
+    if (!type.autosave) return;
+    const theirs = view.fields;
+    const base = this.#loaded.get(id);
+    this.#loaded.set(id, structuredClone(theirs));
+    const edits = this.#edits.get(id);
+    if (saved || !edits || edits.n <= edits.saved) {
+      if (saved) this.#setConflict(id, false);
+      return;
+    }
+    view.fields = kept;
+    const object = this.hub.get(id);
+    const mine = object ? this.#copy(object).fields : kept;
+    const changed = Object.keys(theirs).some(
+      (k) => !same(theirs[k], base?.[k]) && !same(theirs[k], mine[k]),
+    );
+    if (changed) this.#setConflict(id, true);
+    else if (Object.keys(theirs).every((k) => same(theirs[k], mine[k]))) {
+      if (this.#setConflict(id, false)) this.#schedule(id);
+    }
+  }
+
+  #inConflict(id: string): boolean {
+    const value = this.hub.get(id)?.fields[CONFLICT]?.value;
+    return Array.isArray(value) && value.length > 0;
+  }
+
+  /** Shows or ends a conflict; returns whether that changed it. */
+  #setConflict(id: string, on: boolean): boolean {
+    if (!this.hub.get(id)?.fields[CONFLICT] || this.#inConflict(id) === on) return false;
+    const value: DeclarativeConflict = on ? [{ message: CONFLICT_MESSAGE }] : [];
+    this.hub.write({ id, field: CONFLICT, value, by: APP });
+    if (on) clearTimeout(this.#edits.get(id)?.timer);
+    return true;
   }
 
   /** A subscriber wrote a field: an `autosave` object runs its action once typing pauses. */
@@ -250,10 +364,20 @@ export class DeclarativeViews<C> {
     edits.n++;
     // Saved until now: the snapshot keeps the typing from here (a restored draft included).
     if (edits.n === edits.saved + 1) this.#snapshotChanged();
+    this.#schedule(id);
+  }
+
+  /** Runs an autosave object's save once typing pauses, unless there is a conflict. */
+  #schedule(id: string) {
+    const object = this.hub.get(id);
+    const save = object && this.#o.types(object.type)?.autosave;
+    const edits = this.#edits.get(id);
+    if (!object || !save || !edits) return;
     clearTimeout(edits.timer);
+    if (this.#inConflict(id)) return;
     edits.timer = setTimeout(() => {
       void this.#serial(id, async () => {
-        if (this.hub.get(id) !== object || edits.saved >= edits.n) return;
+        if (this.hub.get(id) !== object || edits.saved >= edits.n || this.#inConflict(id)) return;
         await this.#act(object, save, {}, APP);
       }).catch((e) => console.warn(`autosave ${id}: ${(e as Error)?.message ?? e}`));
     }, this.#o.autosaveMs ?? 500);
@@ -261,7 +385,13 @@ export class DeclarativeViews<C> {
 
   /** Publishes the object `ref` names, loading it first (`fields` over what `load` set); an open
    * object is returned as it is. */
-  async open(ref: ViewRef, fields: Json = {}): Promise<string> {
+  open(ref: ViewRef, fields: Json = {}): Promise<string> {
+    return this.#open(ref, fields);
+  }
+
+  /** `open`; restored typing made over `base` (what `load` read then) is a conflict when `load`
+   * reads something else now. */
+  async #open(ref: ViewRef, fields: Json, base?: Json): Promise<string> {
     if (this.hub.get(ref.id)) return ref.id;
     const type = this.#o.types(ref.type);
     if (!type) throw new Error(`No view type "${ref.type}"`);
@@ -273,6 +403,7 @@ export class DeclarativeViews<C> {
       fields: { ...fields },
     };
     await type.load(view, this.#o.context);
+    const loaded = structuredClone(view.fields);
     Object.assign(view.fields, fields); // restored drafts win over what load set
     if (this.hub.get(ref.id)) return ref.id; // opened meanwhile
     const object = new DeclaredObject(ref.id);
@@ -280,10 +411,15 @@ export class DeclarativeViews<C> {
     object.params = view.params;
     for (const name of type.fields ?? []) object.declareField(name, view.fields[name], "draft");
     for (const name of type.data) object.declareField(name, view.data[name], "continuous");
-    for (const action of [...Object.keys(type.actions ?? {}), "close"])
-      object.declareAction(action);
+    if (type.autosave) object.declareField(CONFLICT, [], "continuous");
+    for (const action of this.#actions(type)) object.declareAction(action);
     this.#bind(type);
     this.hub.publish(object);
+    if (type.autosave) this.#loaded.set(ref.id, loaded);
+    const changed =
+      !!base &&
+      Object.keys(fields).some((k) => !same(loaded[k], base[k]) && !same(loaded[k], fields[k]));
+    if (changed) this.#setConflict(ref.id, true);
     // Restored drafts are unsaved typing: autosaved, and kept by a reload until then.
     if (Object.keys(fields).length) this.#edited(ref.id);
     return ref.id;
@@ -302,23 +438,26 @@ export class DeclarativeViews<C> {
   /** Reloads an object's data from its params; unsaved typing stays. A failing load keeps what
    * the object showed. */
   reload(id: string): Promise<void> {
-    return this.#serial(id, async () => {
-      const object = this.hub.get(id);
-      const type = object && this.#o.types(object.type);
-      if (!object || !type) return;
-      const view = this.#copy(object);
-      const before = structuredClone(view);
-      const edits = this.#edits.get(id);
-      const typed = edits && edits.n > edits.saved ? before.fields : undefined;
-      try {
-        await type.load(view, this.#o.context);
-        if (typed) view.fields = structuredClone(typed);
-      } catch (e) {
-        console.warn(`reload ${id}: ${(e as Error)?.message ?? e}`);
-        return;
-      }
-      if (this.hub.get(id) === object) this.#sync(view, before);
-    });
+    return this.#serial(id, () => this.#reload(id));
+  }
+
+  /** `reload`, inside the object's #serial chain; `throws` lets a failing load reach the caller. */
+  async #reload(id: string, throws = false): Promise<void> {
+    const object = this.hub.get(id);
+    const type = object && this.#o.types(object.type);
+    if (!object || !type) return;
+    const view = this.#copy(object);
+    const before = structuredClone(view);
+    try {
+      await type.load(view, this.#o.context);
+    } catch (e) {
+      if (throws) throw e;
+      console.warn(`reload ${id}: ${(e as Error)?.message ?? e}`);
+      return;
+    }
+    if (this.hub.get(id) !== object) return;
+    this.#loadedInto(id, type, view, structuredClone(before.fields), false);
+    this.#sync(view, before);
   }
 
   /** A resource changed: reloads the objects that watch it. */
@@ -368,18 +507,19 @@ export class DeclarativeViews<C> {
       const ref = { id: o.id, type: o.type, params: (o as DeclaredObject).params };
       if (!this.#o.types(o.type)?.autosave) return { ...ref, fields: this.#copy(o).fields };
       const edits = this.#edits.get(o.id);
+      const base = this.#loaded.get(o.id);
       return edits && edits.n > edits.saved
-        ? { ...ref, fields: this.#copy(o).fields, unsaved: true }
+        ? { ...ref, fields: this.#copy(o).fields, unsaved: true, ...(base ? { base } : {}) }
         : { ...ref, fields: {} };
     });
   }
 
   /** Opens every object of a snapshot; one that no longer loads is dropped. */
   async restore(snapshot: DeclarativeSnapshot): Promise<void> {
-    for (const { fields, unsaved, ...ref } of snapshot) {
+    for (const { fields, unsaved, base, ...ref } of snapshot) {
       // An autosave object's fields come back only as unsaved typing; otherwise `load` wins.
       const drafts = !this.#o.types(ref.type)?.autosave || unsaved ? fields : {};
-      await this.open(ref, drafts).catch(() => {});
+      await this.#open(ref, drafts, unsaved ? base : undefined).catch(() => {});
     }
   }
 }

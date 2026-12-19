@@ -546,4 +546,5 @@ The DOM-free binding of a widget to a continuous field (see "Continuous binding"
 - `conflictBanner`, `DeclarativeConflict` — an autosave type's conflict: when its resource changes
   while typing is unsaved, autosave stops and `/conflict` holds one item until the `keepMine`
   action saves the typing over it or `takeTheirs` drops the typing and reads it again;
-  `conflictBanner(id)` draws that item with "Keep mine" and "Take theirs" buttons.
+  `conflictBanner(id, labels)` draws that item with "Keep mine" and "Take theirs" buttons (texts
+  replaceable by `labels`, bindings included).

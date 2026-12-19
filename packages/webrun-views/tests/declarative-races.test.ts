@@ -288,6 +288,21 @@ describe("(c) an outside write while typing is unsaved is a conflict", () => {
     expect(tab.model("e").conflict).toEqual([]);
   });
 
+  it("the banner's texts can be bound to translated labels", () => {
+    const parts = conflictBanner("c", {
+      message: { "@path": "/labels/conflict" },
+      keep: "Meine behalten",
+      take: { "@path": "/labels/take" },
+    });
+    const byId = Object.fromEntries(parts.map((c) => [c.id, c]));
+    expect(byId.cMessage?.text).toEqual({ "@path": "/labels/conflict" });
+    expect(byId.cKeepLabel?.text).toBe("Meine behalten");
+    expect(byId.cTakeLabel?.text).toEqual({ "@path": "/labels/take" });
+    expect(conflictBanner("c").find((c) => c.id === "cMessage")?.text).toEqual({
+      "@path": "message",
+    });
+  });
+
   it("a type without autosave has no conflict field", async () => {
     const { views } = setup();
     await views.open({ id: "e", type: "ed" });

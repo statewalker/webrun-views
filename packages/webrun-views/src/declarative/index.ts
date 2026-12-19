@@ -19,7 +19,7 @@
 //     what it was typed over) reopens the objects, each reloading its data.
 
 import type { A2uiForm } from "../a2ui/form.js";
-import type { A2uiComponent } from "../a2ui/profile.js";
+import { type A2uiComponent, type Bound, bind, PROFILE_KEY } from "../a2ui/profile.js";
 import { ui } from "../a2ui/ui.js";
 import { ViewHub } from "../hub/view-hub.js";
 import { ViewObject } from "../objects/view-object.js";
@@ -108,17 +108,25 @@ const CONFLICT_MESSAGE =
   "Changed elsewhere while you were typing. Keep your version, or take theirs?";
 
 /** The banner of an autosave object's conflict, drawn only while there is one: its message and
- * the "Keep mine" and "Take theirs" buttons. Put `id` among a container's children. */
-export function conflictBanner(id = "conflict"): A2uiComponent[] {
+ * the "Keep mine" and "Take theirs" buttons. Put `id` among a container's children; `labels`
+ * replace the English texts (a binding to a translated label, for one). */
+export function conflictBanner(
+  id = "conflict",
+  labels: { message?: Bound<string>; keep?: Bound<string>; take?: Bound<string> } = {},
+): A2uiComponent[] {
   const n = (part: string) => `${ui.id(id)}${part}`;
+  const message = labels.message ?? bind("message");
   return [
     ui.column(id, { componentId: n("Item"), path: `/${CONFLICT}` }),
     ui.card(n("Item"), n("Body")),
     ui.column(n("Body"), [n("Message"), n("Actions")]),
-    ui.notice(n("Message"), "message"),
+    ui.text(n("Message"), message, {
+      variant: "caption",
+      metadata: { extensions: { [PROFILE_KEY]: { tone: "error" } } },
+    }),
     ui.row(n("Actions"), [n("Keep"), n("Take")]),
-    ...ui.button(n("Keep"), "Keep mine", KEEP_MINE, { primary: true, base: false }),
-    ...ui.button(n("Take"), "Take theirs", TAKE_THEIRS, { base: false }),
+    ...ui.button(n("Keep"), labels.keep ?? "Keep mine", KEEP_MINE, { primary: true, base: false }),
+    ...ui.button(n("Take"), labels.take ?? "Take theirs", TAKE_THEIRS, { base: false }),
   ];
 }
 

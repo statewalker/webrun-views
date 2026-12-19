@@ -1,7 +1,13 @@
 // Test support: an in-memory network with manual delivery (messages wait in queues until a test
 // delivers them), and the checks every frame of a test goes through.
 
-import { Catalog, type ComponentApi, MessageProcessor, STRICT_VALIDATION } from "@a2ui/web_core";
+import {
+  Catalog,
+  type ComponentApi,
+  type FunctionImplementation,
+  MessageProcessor,
+  STRICT_VALIDATION,
+} from "@a2ui/web_core";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
 import {
   ActionMessageSchema,
@@ -143,7 +149,7 @@ const extra = Catalog.fromJson({
 });
 const viewsCatalog: Catalog<ComponentApi> = (
   basicCatalog as unknown as Catalog<ComponentApi>
-).derive({
+).derive<ComponentApi, FunctionImplementation>({
   catalogId: VIEWS_CATALOG_ID,
   components: [
     "Text",

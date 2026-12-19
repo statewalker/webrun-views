@@ -19,7 +19,7 @@ const statusOf = (client: ClientStub, surfaceId: string) =>
     .meta?.actions?.submit;
 
 describe("submit", () => {
-  it("submit is first-wins; stale and invalid refusals reach the writer only", async () => {
+  it("submit is first-wins; invalid refusals reach the writer only", async () => {
     const { net, hub, connect, frames } = setup(startedHub());
     const A = connect("a");
     const B = connect("b");
@@ -36,26 +36,12 @@ describe("submit", () => {
     expect(statusOf(A.client, f)?.status).toBe("failed");
     expect(statusOf(B.client, f)).toBeUndefined();
 
-    // stale: B changes the name after A's last look, then A submits on the older version
+    // B's typing after A's last look is a draft: it does not make A's submit stale
     void A.client.write(f, "/lat", 10);
     void A.client.write(f, "/lng", 20);
     await net.flush();
     void B.client.write(f, "/name", "Bob's");
-    net.toServer(B.link); // A has not seen it yet
-    const stale = pressEvent(A.client, f, "submit");
-    net.toServer(A.link);
     await net.flush();
-    expect(await stale).toMatchObject({
-      accepted: false,
-      refusal: "stale",
-      detail: "changed by b since 4",
-    });
-    expect(statusOf(A.client, f)).toMatchObject({
-      status: "failed",
-      error: expect.stringContaining("stale"),
-    });
-    expect(statusOf(B.client, f)).toBeUndefined();
-    expect(B.client.refusals).toEqual([]);
 
     // first wins: both submit on the current version, A's arrives first
     const first = pressEvent(A.client, f, "submit");
@@ -90,5 +76,32 @@ describe("submit", () => {
     const run = pressEvent(A.client, FORM_ID, "submit");
     await net.flush();
     expect(await run).toMatchObject({ accepted: true });
+  });
+  it("another member's typing after my last look does not make my submit stale", async () => {
+    const { net, hub, connect } = setup(startedHub());
+    const A = connect("a");
+    const B = connect("b");
+    await net.flush();
+    for (const [path, value] of [
+      ["/name", "Bern"],
+      ["/lat", 46.9],
+      ["/lng", 7.4],
+    ] as const) {
+      void A.client.write(FORM_ID, path, value);
+    }
+    await net.flush();
+    void B.client.write(FORM_ID, "/description", "Capital");
+    net.toServer(B.link); // A has not seen it yet
+    const run = pressEvent(A.client, FORM_ID, "submit");
+    net.toServer(A.link);
+    await net.flush();
+    expect(await run).toMatchObject({ accepted: true });
+    const results = hub.list().filter((o) => o.type === "Result");
+    expect(results[0]?.data).toMatchObject({
+      name: "Bern",
+      description: "Capital",
+      submittedBy: "a",
+    });
+    expect(A.client.refusals).toEqual([]);
   });
 });

@@ -18,9 +18,17 @@ class Place extends ViewObject {
   }
 }
 
-function started() {
+/** A place with a versioned field: only its writes (not drafts) make a run stale. */
+class HeldPlace extends Place {
+  constructor(id: string) {
+    super(id);
+    this.addField("status", { type: "string" }, "", "versioned");
+  }
+}
+
+function started(Kind: typeof Place = Place) {
   const hub = new ViewHub();
-  const place = hub.publish(new Place("p"));
+  const place = hub.publish(new Kind("p"));
   const runs: ActionContext[] = [];
   hub.handle("Place", "submit", (ctx) => {
     runs.push(ctx);
@@ -83,7 +91,7 @@ describe("ViewHub.run", () => {
   });
 
   it("refuses gone, disabled, unhandled and stale runs without calling the handler", async () => {
-    const { hub, runs } = started();
+    const { hub, runs } = started(HeldPlace);
     fill(hub, { name: "Bern", lat: 1 });
     expect(await hub.run({ id: "nope", action: "submit", by: "a", base: 3 })).toMatchObject({
       accepted: false,
@@ -101,7 +109,9 @@ describe("ViewHub.run", () => {
       accepted: false,
       refusal: "unhandled",
     });
+    // another member's draft does not make the run stale; their versioned write does
     hub.write({ id: "p", field: "note", value: "hi", by: "b" });
+    hub.write({ id: "p", field: "status", value: "held", by: "b" });
     expect(await hub.run({ id: "p", action: "submit", by: "a", base: 3 })).toMatchObject({
       accepted: false,
       refusal: "stale",
@@ -181,10 +191,11 @@ describe("ViewHub.run: access and derived writes", () => {
 
   it("a write derived from a writer's write (its cause) counts as that writer's own change", async () => {
     const run = async (derive: (e: { by: string; session?: string }) => object) => {
-      const { hub, runs } = started();
+      // a derived write to a versioned field: one to a draft would never make a run stale
+      const { hub, runs } = started(HeldPlace);
       hub.subscribe((e) => {
         if (e.kind === "field" && e.field === "lat") {
-          hub.write({ id: "p", field: "note", value: "derived", by: "app", ...derive(e) });
+          hub.write({ id: "p", field: "status", value: "derived", by: "app", ...derive(e) });
         }
       });
       hub.write({ id: "p", field: "name", value: "Bern", by: "a", session: "s" });

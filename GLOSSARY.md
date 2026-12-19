@@ -63,8 +63,8 @@ authority)
 
 **Refusal**:
 Why the view hub did not apply a write or run an action, sent only to its writer as the outcome's
-code: `stale` (changed by someone else since the version its writer saw, or a base older than the
-change log), `invalid` (the value does not fit the field's schema), `not-writable` (no such field,
+code: `stale` (changed by someone else since the version its writer saw, in a versioned field, or
+a base older than the change log with such a change since it), `invalid` (the value does not fit the field's schema), `not-writable` (no such field,
 or one its writer may not write), `gone` (no such object, one its writer may not see, or no such action),
 `disabled` (the action is not enabled) or `unhandled` (no handler runs the action).
 _Avoid_: error, rejection (for the answer)
@@ -77,8 +77,9 @@ _Avoid_: dump, backup, state file
 
 **Change log**:
 The hub's bounded record of its last changes (15 minutes or 1000 entries, whichever is reached
-first), kept in the snapshot: who changed which object, for the stale check, and each writer
-session's last write id, for duplicate re-sends. A base older than the log is refused `stale`.
+first), kept in the snapshot: who changed which object under which field policy, for the stale check, and each writer
+session's last write id, for duplicate re-sends. A base older than the log is refused `stale` when
+the object had a versioned change since it.
 _Avoid_: history, journal, write-id map
 
 **Stub**:

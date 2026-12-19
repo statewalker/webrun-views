@@ -1,5 +1,10 @@
 import { continuousProblem, draftProblem, submitProblem } from "../objects/schema.js";
-import { type Field, type JsonObject, ViewObject } from "../objects/view-object.js";
+import {
+  type Field,
+  type FieldPolicy,
+  type JsonObject,
+  ViewObject,
+} from "../objects/view-object.js";
 import type { ViewTypes } from "../objects/view-type.js";
 
 /** A change of the hub, numbered by its one sequence. */
@@ -21,8 +26,9 @@ export type ViewHubEvent =
  * - `gone`: no such object (or one its writer may not see), or no such action;
  * - `not-writable`: no such field (or one its writer may not write);
  * - `invalid`: the value does not fit the field's schema;
- * - `stale`: changed by someone else since the version its writer saw (versioned fields and
- *   actions);
+ * - `stale`: changed by someone else since the version its writer saw, in a versioned field
+ *   (or published again, or changed by an action's handler); checked for versioned writes and
+ *   actions. Edits of drafts and continuous fields never make anything stale;
  * - `disabled`: the action is not enabled;
  * - `unhandled`: no handler runs the action. */
 export type Refusal = "stale" | "invalid" | "not-writable" | "gone" | "disabled" | "unhandled";
@@ -46,7 +52,8 @@ export interface FieldWrite {
   session?: string;
   writeId?: number;
   /** The object version the writer saw: a write to a versioned field is refused `stale` when
-   * someone else changed the object after it. Without one (the app's own writes), not checked. */
+   * someone else changed a versioned field of the object after it. Without one (the app's own
+   * writes), not checked. */
   base?: number;
   /** The write this one derives from (an app's reaction to a subscriber's write): the stale check
    * counts it as that writer's own change, so it never makes that writer's next write or submit
@@ -66,8 +73,9 @@ export interface ActionRun {
   by: string;
   /** The runner's session: its own changes since `base` do not make the run stale. */
   session?: string;
-  /** The object version the runner saw: the run is refused `stale` when someone else changed the
-   * object after it. Without one (the app's own runs), not checked. */
+  /** The object version the runner saw: the run is refused `stale` when someone else changed a
+   * versioned field of the object after it (drafts and continuous fields do not count). Without
+   * one (the app's own runs), not checked. */
   base?: number;
   /** What the action event carried besides its base. */
   input?: JsonObject;
@@ -115,6 +123,12 @@ interface LogEntry {
   kind: "published" | "field";
   /** Whose change it is for the stale check (`by`, `by#session`, or the write's cause). */
   owner: string;
+  /** A field write's policy: only `versioned` writes make a later write or run stale. An entry
+   * without one (a snapshot written before policies were recorded) counts, conservatively. */
+  policy?: FieldPolicy;
+  /** Written by an action's handler while it ran: counts like a versioned write, so the first
+   * accepted run against a version wins. */
+  action?: true;
   /** The writer session (`by#session`) and its write id, for duplicate re-sends. */
   writer?: string;
   writeId?: number;
@@ -126,6 +140,9 @@ interface Snapshot {
   seq: number;
   objects: JsonObject[];
   log: { floor: number; entries: LogEntry[] };
+  /** Per object id: the seq of its last change that counts for the stale check (absent in older
+   * snapshots: a base before the log's floor is then refused, conservatively). */
+  conflicts?: Record<string, number>;
 }
 
 /**
@@ -169,6 +186,12 @@ export class ViewHub {
   private floor = 0;
   /** Per writer session (`by#session`): its last applied write still in the log. */
   private readonly writers = new Map<string, LogEntry>();
+  /** Per object id: the seq of its last change that counts for the stale check (its publication,
+   * a versioned write, a handler's write), kept beyond the log, so drafts evicted from the log do
+   * not make an old base stale. */
+  private readonly conflicts = new Map<string, number>();
+  /** Objects whose action handler is running (their app writes count as conflicts). */
+  private readonly acting = new Set<string>();
   private readonly handlers = new Map<string, ActionHandler>();
   /** Per object: the end of its runs so far (they run one at a time). */
   private readonly runs = new Map<string, Promise<void>>();
@@ -222,6 +245,7 @@ export class ViewHub {
     object.version = seq;
     this.objects.set(object.id, object);
     this.append({ seq, time: Date.now(), id: object.id, kind: "published", owner: "" });
+    this.conflicts.set(object.id, seq);
     this.emit({ seq, kind: "published", id: object.id });
     return object;
   }
@@ -229,6 +253,7 @@ export class ViewHub {
   /** Removes the object with this id; false if none is published. */
   remove(id: string): boolean {
     if (!this.objects.delete(id)) return false;
+    this.conflicts.delete(id);
     this.emit({ seq: ++this.seq, kind: "removed", id });
     return true;
   }
@@ -236,7 +261,7 @@ export class ViewHub {
   /** Checks a write and applies it, ordered after every earlier change (its writer `by` must see
    * the object and may write the field, by the access policy): the field takes the value, the
    * object the write's number as its version. Drafts and continuous fields: the last writer wins
-   * (a continuous value whole, never merged). Then the
+   * (a continuous value whole, never merged), and neither makes a later write or run stale. Then the
    * field and the object are notified (`onUpdate`), after the hub's own listeners. */
   write(w: FieldWrite): Outcome {
     const object = this.objects.get(w.id);
@@ -269,14 +294,19 @@ export class ViewHub {
     object.version = seq;
     const cause =
       w.cause && (w.cause.session !== undefined ? `${w.cause.by}#${w.cause.session}` : w.cause.by);
+    // An app write (no session) while the object's action runs is that action's effect.
+    const action = w.session === undefined && this.acting.has(object.id);
     this.append({
       seq,
       time: Date.now(),
       id: object.id,
       kind: "field",
       owner: cause ?? writer ?? w.by,
+      policy: field.policy,
+      ...(action ? { action: true as const } : {}),
       ...(writer !== undefined && w.writeId !== undefined ? { writer, writeId: w.writeId } : {}),
     });
+    if (field.policy === "versioned" || action) this.conflicts.set(object.id, seq);
     try {
       const { id, field: name, by, session } = w;
       const value = field.value;
@@ -307,7 +337,7 @@ export class ViewHub {
   }
 
   /** Runs an action, checked like a versioned write: refused `gone` (no such object or action),
-   * `disabled`, `stale` (changed by someone else since `base`), `unhandled` (no handler), or
+   * `disabled`, `stale` (a versioned field changed by someone else since `base`), `unhandled` (no handler), or
    * `invalid` (a submit whose fields do not fit their full schemas, or the handler's refusal).
    * A runner that may not see the object is answered `gone`, as for a missing one.
    * Accepted, its `seq` is the hub's last change once the handler is done, so a handler that
@@ -355,22 +385,35 @@ export class ViewHub {
       if (problems.length)
         return { accepted: false, refusal: "invalid", detail: problems.join("; ") };
     }
-    const refused = await handler({ hub: this, object, input: r.input ?? {}, by: r.by });
+    this.acting.add(object.id);
+    let refused: ActionRefusal | undefined;
+    try {
+      refused = await handler({ hub: this, object, input: r.input ?? {}, by: r.by });
+    } finally {
+      this.acting.delete(object.id);
+    }
     if (refused) return { accepted: false, ...refused };
     return { accepted: true, seq: this.seq };
   }
 
   /** Who else (a client id, `?` when unknown) changed `object` after the version `base`, its
-   * writer's own changes aside ("stale": changed by someone else since the writer looked). */
+   * writer's own changes aside ("stale": changed by someone else since the writer looked, in a
+   * versioned field). Writes to drafts and continuous fields do not count: they merge per field,
+   * the last writer winning, so another member's (or the writer's other tab's) typing never
+   * refuses a submit. */
   private changedByOthers(object: ViewObject, base: number, writer: string): string | undefined {
     if (object.version <= base) return undefined;
     this.evict();
+    const last = this.conflicts.get(object.id);
+    // No change that counts since base, even if the log no longer holds the drafts after it.
+    if (last !== undefined && last <= base) return undefined;
     // Changes the log no longer holds: refused, conservatively.
     if (base < this.floor) return "?";
     for (const entry of this.log) {
       if (entry.seq <= base || entry.id !== object.id) continue;
       // A base older than the object's publication.
       if (entry.kind === "published") return "?";
+      if (!counts(entry)) continue;
       if (entry.owner !== writer) return entry.owner.split("#")[0];
     }
     return undefined;
@@ -414,6 +457,7 @@ export class ViewHub {
       seq: this.seq,
       objects: this.list().map((o) => o.toJSON()),
       log: { floor: this.floor, entries: this.log },
+      conflicts: Object.fromEntries(this.conflicts),
     };
     return JSON.stringify(snapshot);
   }
@@ -436,6 +480,11 @@ export class ViewHub {
     hub.seq = snapshot.seq;
     hub.floor = snapshot.log.floor;
     for (const entry of snapshot.log.entries) hub.append({ ...entry });
+    if (snapshot.conflicts) {
+      for (const [id, seq] of Object.entries(snapshot.conflicts)) {
+        if (hub.objects.has(id) && typeof seq === "number") hub.conflicts.set(id, seq);
+      }
+    }
     return hub;
   }
 
@@ -470,6 +519,17 @@ export class ViewHub {
     if (errors.length === 1) throw errors[0];
     if (errors.length > 1) throw new AggregateError(errors, `${errors.length} listeners threw`);
   }
+}
+
+/** Whether a log entry makes a later write or run stale: a publication, a versioned write, a
+ * handler's write, or an entry whose policy is unknown (conservatively). */
+function counts(entry: LogEntry): boolean {
+  return (
+    entry.kind === "published" ||
+    entry.action === true ||
+    entry.policy === undefined ||
+    entry.policy === "versioned"
+  );
 }
 
 /** The snapshot in `text`, its format and shape checked; throws a clear error otherwise. */

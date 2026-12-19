@@ -1,5 +1,29 @@
 # @statewalker/webrun-views-react
 
+## 0.6.0
+
+### Minor Changes
+
+- Release of the changes since the last published version:
+  
+  - @statewalker/webrun-views crosses a breaking line
+
+### Patch Changes
+
+- 0c2db2f: README rewritten from the code: what the package is and when to use it, an example the tests compile and run, and every public module with every name it exports.
+- 930bbc1: A surface re-renders only when it is created or deleted, not on every write's or run's outcome, and its context value stays the same between renders: a typed value re-renders only the components bound to it, never the whole form (statewalker/webrun-views#25).
+  
+  `useTransfers(mirror, surfaceId)` is exported, beside `useOutcomes`: an app's component that reads `mirror.transfers`, `mirror.preview` or `mirror.runOutcome` through `SurfaceCtx` subscribes with them, since the surface no longer re-renders on those changes.
+- ff19cac: On `@a2ui/web_core` 0.18 (from 0.15), still A2UI 1.0 (statewalker/statewalker-root#923). A component's `props.checks` still holds its check rules as the surface states them, though web_core 0.18 drops them from the props it resolves, so a required field keeps its `*`.
+- Updated dependencies [82b35b2]
+- Updated dependencies [8a63cff]
+- Updated dependencies [338156e]
+- Updated dependencies [0c2db2f]
+- Updated dependencies [5490ec7]
+- Updated dependencies [ff19cac]
+- Updated dependencies [2108d19]
+  - @statewalker/webrun-views@0.4.0
+
 ## 0.5.0
 
 ### Minor Changes

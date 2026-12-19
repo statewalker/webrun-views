@@ -545,7 +545,10 @@ text in UTF-8 bytes (`valueBytes`):
   it (by default a console error), so the cap is never hit silently. A client never overwrites a
   value it was not sent: when the surface opens with one, that field is read-only for it, and a
   write to it is refused `stale` until a value that fits arrives.
-- a surface whose values fit one by one but not in one frame opens with a frame per value.
+- a value is a top-level entry of a surface's data model (a field's path may lie inside one): a
+  field inside a withheld value, or holding one, is withheld with it. A surface whose values fit
+  one by one but not in one frame opens with a frame per value, and its version last, so no write
+  is based on it before every value arrived.
 
 ## Modules
 

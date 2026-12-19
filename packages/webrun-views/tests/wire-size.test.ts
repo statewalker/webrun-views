@@ -266,3 +266,84 @@ describe("a value withheld from a client (gate pass 1 of statewalker/webrun-view
     expect((client.model("doc").title as string).length).toBe(600 * 1024 - 2);
   });
 });
+
+describe("nested paths (gate pass 2 of statewalker/webrun-views#32)", () => {
+  /** A card whose field `status` shows at `/run/status`, under the data key `run`. */
+  class Card extends ViewObject {
+    override type = "Card";
+    log = "";
+    constructor(id: string) {
+      super(id);
+      this.addField("status", { title: "Status", type: "string" }, "running", "versioned");
+      this.addField("note", { title: "Note", type: "string" }, "", "versioned");
+    }
+  }
+  const CardType = defineViewType<Card>({
+    type: "Card",
+    create: (id) => new Card(id),
+    a2ui: {
+      fields: { "/run/status": "status", "/note": "note" },
+      data: (c) => ({ run: { id: c.id, log: c.log, status: c.value("status") } }),
+      components: (c) => [
+        ui.card("root", "col"),
+        ui.column("col", ["s", "n"]),
+        ui.textField("s", "/run/status", "Status", c.fields.status?.schema ?? {}),
+        ui.textField("n", "/note", "Note", c.fields.note?.schema ?? {}),
+      ],
+    },
+  });
+  function cards(log: string, note = "") {
+    const hub = new ViewHub({ Card: CardType });
+    const card = new Card("card");
+    card.log = log;
+    hub.publish(card);
+    if (note) hub.write({ id: "card", field: "note", value: note, by: "app" });
+    const net = new Network();
+    const link = net.link();
+    const frames: Array<{ updateDataModel?: { path: string; value: unknown } }> = [];
+    serve(hub, link.server, {
+      onOversize: () => {},
+      onFrame: (dir, frame) => dir === "out" && frames.push(frame as never),
+    });
+    const client = new ClientStub("a");
+    client.connect(link.client);
+    return { hub, net, client, frames };
+  }
+
+  it("a field under a withheld value is read-only, and a write to it is refused", async () => {
+    const { hub, net, client } = cards(sized(WIRE_MAX_BYTES + 10));
+    await net.flush();
+    expect(client.model("card").run).toBeUndefined();
+    expect(client.surface("card")?.profile?.policies?.["/run/status"]).toBeUndefined();
+    // even sent as is (past the client stub's own checks), with the version the client shows
+    const link = net.links[0];
+    if (!link) throw new Error("no link");
+    sendFrame(link.client, {
+      version: "1.0",
+      callAgentFunction: {
+        surfaceId: "card",
+        functionCallId: "raw-1",
+        callFunction: { "@call": "setData", args: { path: "/run/status", value: "x", base: 1 } },
+      },
+    });
+    await net.flush();
+    expect(hub.get("card")?.value("status")).toBe("running");
+  });
+
+  it("a split open sends each value once, whole, and the version last", async () => {
+    const { net, client, frames } = cards(sized(400 * 1024), sized(700 * 1024));
+    await net.flush();
+    const paths = frames.flatMap((f) => (f.updateDataModel ? [f.updateDataModel.path] : []));
+    expect(paths.at(-1)).toBe("/meta/version");
+    expect(paths.filter((p) => p !== "/" && p !== "/meta/version").sort()).toEqual([
+      "/note",
+      "/run",
+    ]);
+    const first = frames.find((f) => f.updateDataModel?.path === "/")?.updateDataModel?.value;
+    expect((first as { meta?: { version?: number } }).meta?.version).toBeUndefined();
+    expect((client.model("card").run as { status: string }).status).toBe("running");
+    const outcome = client.write("card", "/run/status", "done");
+    await net.flush();
+    expect(await outcome).toMatchObject({ accepted: true });
+  });
+});

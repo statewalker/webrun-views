@@ -288,12 +288,15 @@ const outcome = await client.write("form", "/name", "Zurich");
 - **Versioned** fields: the first write against a version wins. The client stub sends the
   version it shows (at the profile's `versionPath`, `/meta/version`) as `base`; the hub refuses
   the write `stale` when someone else (another client, or another session of the same client)
-  changed the object after it. The writer's own earlier writes never make it stale. A versioned
+  changed a versioned field of the object after it, published it again, or changed it from an
+  action's handler. Edits of drafts and continuous fields never make anything stale: they merge
+  per field, the last writer winning. The writer's own earlier writes never make it stale. A versioned
   `setData` without a base is refused `stale`; the app's own writes (`hub.write` without a base)
   are not checked. An app write derived from a subscriber's write names it as its `cause`
   (`{ by, session }`, both on the `field` event of `ViewHubEvent`), and counts as that writer's own change. The
-  hub's change log (see "Restart and reconnect") remembers who made each change; a base older
-  than the log is refused `stale`, conservatively.
+  hub's change log (see "Restart and reconnect") remembers who made each change and under which
+  policy; a base older than the log is refused `stale`, conservatively, unless no change that
+  counts happened since it.
 - **Drafts**: the last writer wins. A draft holds what is being
   typed, so only the kind of value is checked: the schema's type, any text for a scalar field
   (`48.` in a number field), or null. Ranges, lengths and required properties wait for a submit.
@@ -324,8 +327,9 @@ hub.handle("Form", "submit", ({ hub, object, input, by }) => {
 await hub.run({ id: "form", action: "submit", by: "app" }); // → Outcome
 ```
 
-- `hub.run` refuses `gone` (no such object or action, or one its runner may not see), `disabled`, `stale` (changed by someone
-  else since `base`, checked like a versioned write), `unhandled` (no handler for the object's
+- `hub.run` refuses `gone` (no such object or action, or one its runner may not see), `disabled`, `stale` (a versioned field changed by someone
+  else since `base`, checked like a versioned write: another member's typing in a draft never
+  refuses a submit), `unhandled` (no handler for the object's
   type), and `invalid`: an action added with `{ submit: true }` runs only when every field's value
   fits its full schema (required, ranges, lengths, types; a number field takes text that reads as
   a number), and a handler may refuse. Runs of one object run one at a time (handlers may be
@@ -394,8 +398,9 @@ client.connect(newPort); // hello with its surfaces, then re-sends
   `types` restores as a plain `ViewObject` with its fields and actions, served with the generic
   form. Action handlers and the access policy are not in the snapshot.
 - **The change log** keeps the hub's last changes, 15 minutes or 1000 entries, whichever is
-  reached first (by `Date.now`: fake timers in tests). It serves the stale check (who changed the
-  object since a base; a base older than the oldest kept entry is refused `stale`) and duplicate
+  reached first (by `Date.now`: fake timers in tests). It serves the stale check (who changed a
+  versioned field of the object since a base; a base older than the oldest kept entry is refused
+  `stale` when a change that counts happened since it) and duplicate
   re-sends (a writer session's last applied write id). An evicted write no longer deduplicates: a
   re-send after it is applied again.
 - **Reconnect.** `client.connect(port)` again (a new port) keeps the client's surfaces and says

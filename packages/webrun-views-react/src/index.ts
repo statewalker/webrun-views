@@ -31,6 +31,7 @@ export {
   useClientChanges,
   useOutcomes,
   useSignal,
+  useTransfers,
 } from "./node.js";
 export {
   FilePreview,

@@ -106,7 +106,9 @@ fallback ("Unsupported component: <type>"). The registry is read once, when a mi
 A registered component gets `ComponentProps`: resolved `props`, the `node`, `client`,
 `surfaceId`, `hints` (`sw_views` metadata: `readOnly`, `tone`), `readOnly`, `pathOf(prop)` and
 `write(prop, value)`. `useContext(SurfaceCtx)` gives the surface it draws in (its `mirror`,
-`client`, `surfaceId`, `registry`): run outcomes with `mirror.runOutcome`, transfers.
+`client`, `surfaceId`, `registry`): run outcomes with `mirror.runOutcome` (re-rendered by
+`useOutcomes`), transfers with `mirror.transfers` and `mirror.preview` (re-rendered by
+`useTransfers`). The surface does not re-render on them: a component that reads them subscribes.
 `A2uiNode` and `childNodes` draw a container's children.
 
 ## Styles
@@ -232,8 +234,9 @@ For an app's containers and widgets.
 - `A2uiNode`, `childNodes` — a child node of a container, and a container's children.
 - `Fallback` — what renders a type nobody registered.
 - `SurfaceCtx`, `SurfaceContext` — the surface a component draws in.
-- `useSignal`, `useClientChanges`, `useOutcomes` — re-render on a web_core signal, on a client
-  stub's changes to a surface, and when a write or run through the mirror settles.
+- `useSignal`, `useClientChanges`, `useOutcomes`, `useTransfers` — re-render on a web_core
+  signal, on a client stub's changes to a surface, when a write or run through the mirror
+  settles, and on the surface's file transfers.
 
 ### `catalog`
 

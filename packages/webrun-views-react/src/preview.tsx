@@ -6,6 +6,7 @@ import { DownloadIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { formatSize } from "./files.js";
 import type { SurfaceMirror } from "./mirror.js";
+import { useTransfers } from "./node.js";
 import { Button, buttonVariants } from "./ui/button.js";
 import {
   Card,
@@ -16,18 +17,6 @@ import {
   CardTitle,
 } from "./ui/card.js";
 import { cn } from "./ui/utils.js";
-
-/** Re-renders on this mirror's transfer changes of a surface. */
-function useTransfers(mirror: SurfaceMirror, surfaceId: string): void {
-  const [, setN] = useState(0);
-  useEffect(
-    () =>
-      mirror.onChange((id, change) => {
-        if (id === surfaceId && change === "transfer") setN((x) => x + 1);
-      }),
-    [mirror, surfaceId],
-  );
-}
 
 /** This client's transfers on a surface: running, and how the last ones ended. */
 export function Transfers({ mirror, surfaceId }: { mirror: SurfaceMirror; surfaceId: string }) {

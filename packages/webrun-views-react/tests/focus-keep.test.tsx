@@ -3,13 +3,16 @@
 // only what is bound to it, never the form or the surface.
 
 import { defineViewType, serve, ui, ViewHub, ViewObject } from "@statewalker/webrun-views";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useContext } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type ComponentProps,
   type ComponentRenderer,
   createRegistry,
+  SurfaceCtx,
   SurfaceMirror,
+  useTransfers,
   ViewsSurfaces,
 } from "../src/index.js";
 import { setup } from "./support.js";
@@ -170,5 +173,52 @@ describe("a resumed surface", () => {
     expect(field(/Name/)).toBe(input);
     expect(document.activeElement).toBe(input);
     expect(input.value).toBe("La");
+  });
+});
+
+describe("an app's component reading the mirror through SurfaceCtx", () => {
+  it("re-renders on a transfer with useTransfers, though the surface no longer does", async () => {
+    function TransferCount() {
+      const ctx = useContext(SurfaceCtx);
+      if (!ctx) return null;
+      useTransfers(ctx.mirror, ctx.surfaceId);
+      const list = ctx.mirror.transfers(ctx.surfaceId);
+      return <output aria-label="transfers">{list.map((t) => t.status).join(",")}</output>;
+    }
+    const DraftType = defineViewType<Draft>({
+      type: "Draft",
+      create: (id) => new Draft(id),
+      a2ui: { fields: {}, components: () => [{ id: "root", component: "TransferCount" }] },
+    });
+    const hub = new ViewHub({ Draft: DraftType }, {});
+    hub.publish(new Draft("s"));
+    const env = setup(hub);
+    const a = env.connect("a");
+    let done: () => void = () => {};
+    const mirror = new SurfaceMirror(
+      a.client,
+      createRegistry({ TransferCount: { render: TransferCount, schema: {} } }),
+      {
+        files: {
+          openFile: () =>
+            new Promise((resolve) => {
+              done = () =>
+                resolve({ name: "a.txt", type: "text/plain", content: new Blob(["hi"]) });
+            }),
+          uploadFile: async () => ({}),
+        },
+      },
+    );
+    render(<ViewsSurfaces mirror={mirror} />);
+    await env.settle();
+    const out = () => screen.getByLabelText("transfers").textContent;
+    expect(out()).toBe("");
+    await act(async () => void mirror.openFile("s", "file:///a.txt"));
+    expect(out()).toBe("running");
+    await act(async () => {
+      done();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(out()).toBe("done");
   });
 });

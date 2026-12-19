@@ -93,6 +93,7 @@ export {
   type ClientStubOptions,
   type ClientSurface,
   frameText,
+  type OversizeReport,
   onFrames,
   type Port,
   parseFrameText,
@@ -100,6 +101,9 @@ export {
   type ServeOptions,
   sendFrame,
   serve,
+  valueBytes,
+  WIRE_MAX_BYTES,
+  WIRE_WARN_BYTES,
   type WriteOutcome,
   type WriteRefusal,
 } from "./wire/index.js";

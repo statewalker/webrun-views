@@ -30,8 +30,10 @@ export type ViewHubEvent =
  *   (or published again, or changed by an action's handler); checked for versioned writes and
  *   actions. Edits of drafts and continuous fields never make anything stale;
  * - `disabled`: the action is not enabled;
- * - `unhandled`: no handler runs the action. */
-export type Refusal = "stale" | "invalid" | "not-writable" | "gone" | "disabled" | "unhandled";
+ * - `unhandled`: no handler runs the action;
+ * - `too-large`: the value (or the run's context) is above the wire's cap, `WIRE_MAX_BYTES`. */
+export type Refusal =
+  "stale" | "invalid" | "not-writable" | "gone" | "disabled" | "unhandled" | "too-large";
 
 /** A write's or a run's answer: the change's number, or why it was refused. */
 export type Outcome =

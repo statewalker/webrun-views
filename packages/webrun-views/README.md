@@ -175,6 +175,92 @@ const saved = views.snapshot(); // [{ id: "a", type: "editor", params, fields: {
   changed, a save that covered typing included (it changes no field): a host that stores the
   snapshot to survive a sleep stores it there, not on the hub's events alone.
 
+## Long lists and per-connection state
+
+A long list (a folder of 100 000 files) is never sent whole, and what one connection shows of a
+shared object is never a field of that object, which every connection shares: two tabs would
+scroll each other. The convention (statewalker-root's ADR `surface-data-and-editor-races`,
+decision 6):
+
+- **A window plus `scroll`.** The app keeps the whole list (computed once and cached until what it
+  is made of changes); the surface holds a window of it: `rows` from `offset`, of `total`. The
+  page draws a list as tall as `total`, only the rows on screen, and runs a `scroll {start, count}`
+  action when what it shows leaves the window it holds. It asks for what it shows and some around
+  it (a few dozen rows), never the whole list.
+- **The cap.** One window holds at most **1000 rows**: the app cuts a `scroll` that asks for more,
+  so no subscriber can make it send the whole list. A first window, before any scroll, is a page or
+  two (the explorer's: 200 rows).
+- **Per connection.** The window is one connection's: it lives in a **connection view**, a view
+  object of that connection's own beside the shared one, opened with `of` (the shared object) and
+  `client` (the connection's client id), its id `connectionViewId(of, client)`
+  (`<object>@<client>`). Only that connection sees, writes and runs it; it reloads after every
+  change of its object (so its rows follow a shared filter or selection), goes with the object and
+  with the connection (`disconnected(client)`, which a host calls when the client's last
+  connection ends), and is never in the snapshot. The shared object's own `scroll` opens it on a
+  connection's first scroll (its `by` is the client id), and passes on a later one sent before the
+  page had its view; a page finds it among its surfaces by `connectionViewOf(id)?.of`, since it is
+  sent only its own, and runs the next scrolls on it.
+
+This is `tests/connection-views.test.ts`, where two subscribers scroll one list independently:
+
+```ts
+/** The most rows one window holds, whatever a subscriber asks for. */
+const MAX_WINDOW = 1000;
+/** The window a scroll asks for, cut to the cap. */
+const windowOf = (input: { start?: unknown; count?: unknown }) => ({
+  start: Math.max(0, Math.floor(Number(input.start) || 0)),
+  count: Math.max(1, Math.min(MAX_WINDOW, Math.floor(Number(input.count) || 0))),
+});
+
+/** The shared list: its length, a filter every connection shares. */
+const List: DeclarativeType<Ctx> = {
+  type: "list",
+  fields: ["filter"],
+  data: ["total"],
+  async load(view, ctx) {
+    view.fields.filter ??= "";
+    view.data.total = ctx.items.filter((i) => i.includes(view.fields.filter)).length;
+  },
+  components: () => [ui.text("root", { "@path": "/total" })],
+  actions: {
+    // The page's first scroll, before it has a view of its own: opens it.
+    async scroll({ object, input, by, context }) {
+      const id = connectionViewId(object.id, by);
+      // a later scroll, sent before the page had its own view: run there
+      if (context.views?.get(id)) {
+        await context.views.hub.run({ id, action: "scroll", by, input });
+        return;
+      }
+      await context.views?.open(
+        { id, type: "list-window", of: object.id, client: by },
+        { window: windowOf(input) },
+      );
+    },
+  },
+};
+
+/** One connection's window of the list: what it asked for, and those rows. */
+const ListWindow: DeclarativeType<Ctx> = {
+  type: "list-window",
+  fields: ["window"],
+  data: ["offset", "rows"],
+  async load(view, ctx) {
+    view.fields.window ??= { start: 0, count: 2 };
+    const list = view.of ? ctx.views?.get(view.of) : undefined;
+    const filter = String(list?.fields.filter ?? "");
+    const { start, count } = view.fields.window;
+    view.data.offset = start;
+    view.data.rows = ctx.items.filter((i) => i.includes(filter)).slice(start, start + count);
+  },
+  components: () => [ui.text("root", { "@path": "/offset" })],
+  actions: {
+    async scroll({ object, input }) {
+      object.fields.window = windowOf(input);
+    },
+  },
+};
+```
+
 ## Writes
 
 A client writes a field's whole value at its data-model path; the hub checks and orders it, and
@@ -537,12 +623,16 @@ The DOM-free binding of a widget to a continuous field (see "Continuous binding"
 `@statewalker/webrun-views/declarative`: declarative view types (see "Two styles of view type").
 
 - `DeclarativeViews`, `DeclarativeViewsOptions` — runs the types on its `hub`: `open`, `get`,
-  `reload`, `resourceChanged`, `remove`, `prune`, `snapshot`, `restore`, `subscribeSnapshot`.
+  `reload`, `resourceChanged`, `remove`, `disconnected`, `prune`, `snapshot`, `restore`,
+  `subscribeSnapshot`.
 - `DeclarativeType` — a type as data: `fields`, `data`, `load`, `components`, `actions`,
   `watches`, `autosave`.
 - `DeclarativeActionContext` — what an action gets: `object`, `input`, `by`, `context`.
 - `ViewCopy`, `ViewRef`, `DeclarativeSnapshot` — the copy `load` and actions work on, how to open
   an object, and what brings the objects back.
+- `connectionViewId`, `connectionViewOf` — a connection view's id (`<object>@<client>`), and the
+  object and client an id names (see "Long lists and per-connection state"); `ViewRef.of` and
+  `ViewRef.client` open one, `DeclarativeViews.disconnected(client)` removes a connection's.
 - `conflictBanner`, `DeclarativeConflict` — an autosave type's conflict: when its resource changes
   while typing is unsaved, autosave stops and `/conflict` holds one item until the `keepMine`
   action saves the typing over it or `takeTheirs` drops the typing and reads it again;

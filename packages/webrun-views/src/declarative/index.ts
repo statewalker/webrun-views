@@ -16,7 +16,11 @@
 //     object shows a conflict at `/conflict` (`conflictBanner` draws it), settled by its
 //     "keepMine" or "takeTheirs" action;
 //   - the snapshot (refs and subscriber fields; for an autosave object, only unsaved typing and
-//     what it was typed over) reopens the objects, each reloading its data.
+//     what it was typed over) reopens the objects, each reloading its data;
+//   - a connection view (`of` and `client` in its ref) is one connection's state of a shared
+//     object (the window of a long list it scrolls): only that connection sees it, it reloads
+//     after every change of its object, goes with the object and with the connection
+//     (`disconnected`), and is never in the snapshot.
 
 import type { A2uiForm } from "../a2ui/form.js";
 import { type A2uiComponent, type Bound, bind, PROFILE_KEY } from "../a2ui/profile.js";
@@ -32,6 +36,31 @@ export interface ViewRef {
   id: string;
   type: string;
   params?: Json;
+  /** A connection view: the shared object it belongs to (with `client`; its id is
+   * `connectionViewId(of, client)`). */
+  of?: string;
+  /** A connection view: the client id of the one connection it is for. Only that connection
+   * sees, writes and runs it; it is never in the snapshot. */
+  client?: string;
+}
+
+/** The separator of a connection view's id: `<object id>@<client id>`. */
+const AT = "@";
+
+/** The id of the view of object `of` for the connection `client`: the per-connection state of
+ * `of` (what that connection shows of it), kept apart from the fields every connection shares. */
+export function connectionViewId(of: string, client: string): string {
+  return `${of}${AT}${client}`;
+}
+
+/** The object and client a connection view's id names (split at the first `@`, so an object id
+ * holds none), or undefined for another id. A page finds its own view of a surface by it: it is
+ * sent only the connection views of its own client. */
+export function connectionViewOf(id: string): { of: string; client: string } | undefined {
+  const at = id.indexOf(AT);
+  return at > 0 && at < id.length - 1
+    ? { of: id.slice(0, at), client: id.slice(at + 1) }
+    : undefined;
 }
 
 /** The plain copy a type's `load` and actions work on. */
@@ -39,6 +68,10 @@ export interface ViewCopy {
   readonly id: string;
   readonly type: string;
   readonly params: Json;
+  /** A connection view's object (its `ViewRef.of`). */
+  readonly of?: string;
+  /** A connection view's client id (its `ViewRef.client`). */
+  readonly client?: string;
   /** Shown, written by the app only (`DeclarativeType.data` names the keys). */
   data: Json;
   /** Written by subscribers too (`DeclarativeType.fields` names the keys). */
@@ -133,6 +166,8 @@ export function conflictBanner(
 /** An opened object: a ViewObject that remembers its params. */
 class DeclaredObject extends ViewObject {
   params: Json = {};
+  /** A connection view's object and client. */
+  connection?: { of: string; client: string };
 
   declareField(name: string, value: unknown, policy: "draft" | "continuous") {
     this.addField(name, {}, value ?? null, policy);
@@ -161,6 +196,8 @@ export class DeclarativeViews<C> {
   >();
   /** An autosave object's fields as `load` last read them: what typing not yet saved is over. */
   readonly #loaded = new Map<string, Json>();
+  /** The objects whose connection views reload once the current changes are written. */
+  readonly #changedBases = new Set<string>();
 
   constructor(options: DeclarativeViewsOptions<C>) {
     this.#o = options;
@@ -173,8 +210,14 @@ export class DeclarativeViews<C> {
         );
       },
     });
+    // A connection view is its connection's alone (and the app's).
+    const mine = (clientId: string, object: ViewObject) => {
+      const client = (object as DeclaredObject).connection?.client;
+      return client === undefined || clientId === client || clientId === APP;
+    };
     this.hub = new ViewHub(forms, {
       access: {
+        canSee: mine,
         canWrite: (clientId, object, field) =>
           clientId === APP ||
           (!readOnly(clientId) && !!options.types(object.type)?.fields?.includes(field)),
@@ -183,10 +226,13 @@ export class DeclarativeViews<C> {
     });
     this.hub.subscribe((event) => {
       if (event.kind === "field" && event.by !== APP) this.#edited(event.id);
+      if (event.kind === "field") this.#baseChanged(event.id);
       if (event.kind === "removed") {
         clearTimeout(this.#edits.get(event.id)?.timer);
         this.#edits.delete(event.id);
         this.#loaded.delete(event.id);
+        for (const view of this.#connectionViews((c) => c.of === event.id))
+          this.hub.remove(view.id);
       }
     });
   }
@@ -215,13 +261,35 @@ export class DeclarativeViews<C> {
     const type = this.#o.types(o.type);
     const pick = (keys: readonly string[] = []) =>
       Object.fromEntries(keys.map((k) => [k, structuredClone(o.fields[k]?.value ?? undefined)]));
+    const connection = (o as DeclaredObject).connection;
     return {
       id: o.id,
       type: o.type,
       params: (o as DeclaredObject).params ?? {},
+      ...(connection ? { of: connection.of, client: connection.client } : {}),
       data: pick(type?.data),
       fields: pick(type?.fields),
     };
+  }
+
+  /** The open connection views whose connection passes `test`. */
+  #connectionViews(test: (c: { of: string; client: string }) => boolean): ViewObject[] {
+    return this.hub.list().filter((o) => {
+      const c = (o as DeclaredObject).connection;
+      return !!c && test(c);
+    });
+  }
+
+  /** A field of `id` changed: its connection views reload, once, after the writes of this turn
+   * (a sync writes several keys at once). */
+  #baseChanged(id: string) {
+    if (this.#changedBases.has(id)) return;
+    if (!this.#connectionViews((c) => c.of === id).length) return;
+    this.#changedBases.add(id);
+    queueMicrotask(() => {
+      this.#changedBases.delete(id);
+      for (const view of this.#connectionViews((c) => c.of === id)) void this.reload(view.id);
+    });
   }
 
   /** Runs `work` after the object's earlier loads and actions. */
@@ -412,10 +480,21 @@ export class DeclarativeViews<C> {
     if (this.hub.get(ref.id)) return ref.id;
     const type = this.#o.types(ref.type);
     if (!type) throw new Error(`No view type "${ref.type}"`);
+    const connection =
+      ref.of !== undefined || ref.client !== undefined
+        ? { of: ref.of ?? "", client: ref.client ?? "" }
+        : undefined;
+    if (connection) {
+      const id = connectionViewId(connection.of, connection.client);
+      if (!connection.of || !connection.client || ref.id !== id)
+        throw new Error(`A connection view's id is "${id}", not "${ref.id}"`);
+      if (!this.hub.get(connection.of)) throw new Error(`No object "${connection.of}"`);
+    }
     const view: ViewCopy = {
       id: ref.id,
       type: ref.type,
       params: ref.params ?? {},
+      ...(connection ? { of: connection.of, client: connection.client } : {}),
       data: {},
       fields: { ...fields },
     };
@@ -423,9 +502,12 @@ export class DeclarativeViews<C> {
     const loaded = structuredClone(view.fields);
     Object.assign(view.fields, fields); // restored drafts win over what load set
     if (this.hub.get(ref.id)) return ref.id; // opened meanwhile
+    // Its object went while it loaded.
+    if (connection && !this.hub.get(connection.of)) throw new Error(`No object "${connection.of}"`);
     const object = new DeclaredObject(ref.id);
     object.type = ref.type;
     object.params = view.params;
+    if (connection) object.connection = connection;
     for (const name of type.fields ?? []) object.declareField(name, view.fields[name], "draft");
     for (const name of type.data) object.declareField(name, view.data[name], "continuous");
     if (type.autosave) object.declareField(CONFLICT, [], "continuous");
@@ -444,6 +526,12 @@ export class DeclarativeViews<C> {
 
   remove(id: string): void {
     this.hub.remove(id);
+  }
+
+  /** The connection `client` ended (its last one, for a client id several hold): its connection
+   * views go. */
+  disconnected(client: string): void {
+    for (const view of this.#connectionViews((c) => c.client === client)) this.hub.remove(view.id);
   }
 
   /** An open object's current values (a plain copy). */
@@ -518,17 +606,21 @@ export class DeclarativeViews<C> {
     for (const listener of this.#snapshotListeners) this.#call(listener);
   }
 
-  /** Refs and subscriber fields: what brings the objects back (JSON). */
+  /** Refs and subscriber fields: what brings the objects back (JSON). Connection views are left
+   * out: their connections do not outlive a restart. */
   snapshot(): DeclarativeSnapshot {
-    return this.hub.list().map((o) => {
-      const ref = { id: o.id, type: o.type, params: (o as DeclaredObject).params };
-      if (!this.#o.types(o.type)?.autosave) return { ...ref, fields: this.#copy(o).fields };
-      const edits = this.#edits.get(o.id);
-      const base = this.#loaded.get(o.id);
-      return edits && edits.n > edits.saved
-        ? { ...ref, fields: this.#copy(o).fields, unsaved: true, ...(base ? { base } : {}) }
-        : { ...ref, fields: {} };
-    });
+    return this.hub
+      .list()
+      .filter((o) => !(o as DeclaredObject).connection)
+      .map((o) => {
+        const ref = { id: o.id, type: o.type, params: (o as DeclaredObject).params };
+        if (!this.#o.types(o.type)?.autosave) return { ...ref, fields: this.#copy(o).fields };
+        const edits = this.#edits.get(o.id);
+        const base = this.#loaded.get(o.id);
+        return edits && edits.n > edits.saved
+          ? { ...ref, fields: this.#copy(o).fields, unsaved: true, ...(base ? { base } : {}) }
+          : { ...ref, fields: {} };
+      });
   }
 
   /** Opens every object of a snapshot; one that no longer loads is dropped. */

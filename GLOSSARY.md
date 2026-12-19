@@ -78,7 +78,8 @@ _Avoid_: dump, backup, state file
 **Change log**:
 The hub's bounded record of its last changes (15 minutes or 1000 entries, whichever is reached
 first), kept in the snapshot: who changed which object under which field policy, for the stale check, and each writer
-session's last write id, for duplicate re-sends. A base older than the log is refused `stale`.
+session's last write id, for duplicate re-sends. A base older than the log is refused `stale` when
+the object had a versioned change since it.
 _Avoid_: history, journal, write-id map
 
 **Stub**:

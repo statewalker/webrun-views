@@ -197,8 +197,9 @@ decision 6):
   change of its object (so its rows follow a shared filter or selection), goes with the object and
   with the connection (`disconnected(client)`, which a host calls when the client's last
   connection ends), and is never in the snapshot. The shared object's own `scroll` opens it on a
-  connection's first scroll (its `by` is the client id); a page finds it among its surfaces by
-  `connectionViewOf(id)?.of`, since it is sent only its own, and runs the next scrolls on it.
+  connection's first scroll (its `by` is the client id), and passes on a later one sent before the
+  page had its view; a page finds it among its surfaces by `connectionViewOf(id)?.of`, since it is
+  sent only its own, and runs the next scrolls on it.
 
 This is `tests/connection-views.test.ts`, where two subscribers scroll one list independently:
 
@@ -224,8 +225,14 @@ const List: DeclarativeType<Ctx> = {
   actions: {
     // The page's first scroll, before it has a view of its own: opens it.
     async scroll({ object, input, by, context }) {
+      const id = connectionViewId(object.id, by);
+      // a later scroll, sent before the page had its own view: run there
+      if (context.views?.get(id)) {
+        await context.views.hub.run({ id, action: "scroll", by, input });
+        return;
+      }
       await context.views?.open(
-        { id: connectionViewId(object.id, by), type: "list-window", of: object.id, client: by },
+        { id, type: "list-window", of: object.id, client: by },
         { window: windowOf(input) },
       );
     },

@@ -39,8 +39,14 @@ const List: DeclarativeType<Ctx> = {
   actions: {
     // The page's first scroll, before it has a view of its own: opens it.
     async scroll({ object, input, by, context }) {
+      const id = connectionViewId(object.id, by);
+      // a later scroll, sent before the page had its own view: run there
+      if (context.views?.get(id)) {
+        await context.views.hub.run({ id, action: "scroll", by, input });
+        return;
+      }
       await context.views?.open(
-        { id: connectionViewId(object.id, by), type: "list-window", of: object.id, client: by },
+        { id, type: "list-window", of: object.id, client: by },
         { window: windowOf(input) },
       );
     },
@@ -177,6 +183,22 @@ describe("per-connection views", () => {
     views.remove("list");
     await settle();
     expect(b.client.surfaceIds()).toEqual([]);
+  });
+
+  it("a scroll that reaches the shared object once the window is open moves that window", async () => {
+    const { views, connect, settle, answer } = setup();
+    await views.open({ id: "list", type: "list" });
+    const a = connect("tab-a");
+    await settle();
+    // two quick scrolls, both sent before the page has its own view
+    const first = a.client.run("list", { name: "scroll", context: { start: 0, count: 2 } });
+    const second = a.client.run("list", { name: "scroll", context: { start: 60, count: 2 } });
+    await answer(Promise.all([first, second]));
+    await settle();
+    expect(a.client.model(connectionViewId("list", "tab-a"))).toMatchObject({
+      offset: 60,
+      rows: ["item 60", "item 61"],
+    });
   });
 
   it("cuts a window to the cap", async () => {

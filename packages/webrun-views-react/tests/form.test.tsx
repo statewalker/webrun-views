@@ -26,6 +26,14 @@ async function renderPlace(lock: { name?: boolean } = {}) {
 }
 
 describe("a published form", () => {
+  it("marks a field with a required check, and only that one", async () => {
+    await renderPlace();
+    // web_core 0.16+ holds a v1.0 component's checks as `@checks` (statewalker-root#923)
+    expect(screen.getByText("Name*")).toBeTruthy();
+    expect(screen.getByText("Owner")).toBeTruthy();
+    expect(screen.queryByText("Owner*")).toBeNull();
+  });
+
   it("renders its fields, and a typed value reaches the hub through the client stub", async () => {
     const { hub, client, settle, mirror } = await renderPlace();
     expect(screen.getByText("Describe a place")).toBeTruthy();

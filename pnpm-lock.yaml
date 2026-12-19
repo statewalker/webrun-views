@@ -7,8 +7,8 @@ settings:
 catalogs:
   default:
     '@a2ui/web_core':
-      specifier: 0.15.0
-      version: 0.15.0
+      specifier: 0.18.0
+      version: 0.18.0
     '@biomejs/biome':
       specifier: ^2.6.11
       version: 2.6.11
@@ -104,7 +104,7 @@ importers:
     devDependencies:
       '@a2ui/web_core':
         specifier: 'catalog:'
-        version: 0.15.0
+        version: 0.18.0
       rimraf:
         specifier: 'catalog:'
         version: 6.1.5
@@ -122,7 +122,7 @@ importers:
     dependencies:
       '@a2ui/web_core':
         specifier: 'catalog:'
-        version: 0.15.0
+        version: 0.18.0
       '@statewalker/webrun-views':
         specifier: workspace:^
         version: link:../webrun-views
@@ -178,8 +178,8 @@ importers:
 
 packages:
 
-  '@a2ui/web_core@0.15.0':
-    resolution: {integrity: sha512-S3k9rAJ9O55z5TlDeWy22ly3yQnDLO+XBWihlL5JQSuyxaCUmd7jgFnxO4eq/Bn6dSgdBF0WG8cve/euMoz8SA==}
+  '@a2ui/web_core@0.18.0':
+    resolution: {integrity: sha512-XI8RDE73v3y2PrIlJBbpwWEoi2tlqgrlsJpK0vt/OkK3YTnymerp42N/N47sXLU9S1nDWO/m02UK8npnr91ibQ==}
 
   '@babel/code-frame@7.29.20':
     resolution: {integrity: sha512-ftjFDL2cqMzvvK/x59SijatQjZM4E3T3bPdE7SyLerjEKvoVwQ6KZHGNqadPM75GWCIWNf6oH5HhF+0zP1bVIA==}
@@ -1664,11 +1664,6 @@ packages:
   js-tokens@4.0.0:
     resolution: {integrity: sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==}
 
-  jsesc@3.1.0:
-    resolution: {integrity: sha512-/sM3dO2FOzXjKQhJuo0Q173wf2KOo8t4I8vHy6lF9poUp7bKT0/NHE8fPX23PwfhnykfqnC2xRxOnVw5XuGIaA==}
-    engines: {node: '>=6'}
-    hasBin: true
-
   jsonc-parser@3.3.1:
     resolution: {integrity: sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ==}
 
@@ -1871,15 +1866,6 @@ packages:
   react@19.3.1:
     resolution: {integrity: sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw==}
     engines: {node: '>=0.10.0'}
-
-  redos-detector@6.1.4:
-    resolution: {integrity: sha512-lPlka1rEH6kK42gtgokvvxMmpAvyc28DcRjQbGxeP5RJsJWgAduBOdGedVCDPdSyCr4ay/JDxq3nGYsJZyt8tA==}
-    engines: {node: '>=16.0.0'}
-    hasBin: true
-
-  regjsparser@0.13.0:
-    resolution: {integrity: sha512-NZQZdC5wOE/H3UT28fVGL+ikOZcEzfMGk/c3iN9UGxzWHMa1op7274oyiUVrAG4B2EuFhus8SvkaYnhvW92p9Q==}
-    hasBin: true
 
   resolve-pkg-maps@1.0.0:
     resolution: {integrity: sha512-seS2Tj26TBVOC2NIc2rOe2y2ZO7efxITtLZcGSOnHHNOQ7CkiUBfw0Iw2ck6xkIhPwLhKNLS8BO+hEpngQlqzw==}
@@ -2170,12 +2156,11 @@ packages:
 
 snapshots:
 
-  '@a2ui/web_core@0.15.0':
+  '@a2ui/web_core@0.18.0':
     dependencies:
       '@lit/context': 1.1.6
       '@preact/signals-core': 1.15.0
       lit: 3.3.3
-      redos-detector: 6.1.4
       validate-color: 2.2.4
       zod: 3.25.76
       zod-to-json-schema: 3.25.2(zod@3.25.76)
@@ -3536,8 +3521,6 @@ snapshots:
 
   js-tokens@4.0.0: {}
 
-  jsesc@3.1.0: {}
-
   jsonc-parser@3.3.1: {}
 
   launch-editor@2.14.2:
@@ -3756,14 +3739,6 @@ snapshots:
       '@types/react': 19.3.4
 
   react@19.3.1: {}
-
-  redos-detector@6.1.4:
-    dependencies:
-      regjsparser: 0.13.0
-
-  regjsparser@0.13.0:
-    dependencies:
-      jsesc: 3.1.0
 
   resolve-pkg-maps@1.0.0: {}
 

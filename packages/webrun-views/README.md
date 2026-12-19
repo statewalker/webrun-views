@@ -541,8 +541,11 @@ text in UTF-8 bytes (`valueBytes`):
 - above `WIRE_MAX_BYTES` (960 KiB, below the 1 MiB WebSocket frame of Cloudflare Workers) it never
   goes on the wire. A client's write or run is refused `too-large` to its writer: by the client
   stub before sending, and by the server stub when another client sends one. An app's value is
-  left out of the surface (not sent), and the server stub reports it (by default a console
-  error), so the cap is never hit silently.
+  left out of the surface (not sent; the object's version still is), and the server stub reports
+  it (by default a console error), so the cap is never hit silently. A client never overwrites a
+  value it was not sent: when the surface opens with one, that field is read-only for it, and a
+  write to it is refused `stale` until a value that fits arrives.
+- a surface whose values fit one by one but not in one frame opens with a frame per value.
 
 ## Modules
 

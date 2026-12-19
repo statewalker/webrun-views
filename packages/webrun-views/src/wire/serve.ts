@@ -16,7 +16,10 @@
 //
 // Size (ADR surface-data-and-editor-races, decision 2; `size.ts`): a value above WIRE_WARN_BYTES
 // goes with a warning; above WIRE_MAX_BYTES, a client's write or run is refused `too-large` to it,
-// and an app's value is not sent. Each is reported to `onOversize`.
+// and an app's value is not sent (its version still is). Each is reported to `onOversize`. A value
+// withheld from a connection is read-only there when its surface opens, and a write to it is
+// refused `stale`: the writer never saw what it would replace. A surface whose values fit one by
+// one but not in one frame opens in a frame per value.
 //
 // Access, per connection (its `hello.clientId`): a hidden object is never sent; the fields the
 // client may not write (`hub.canWrite`) are left out of its profile's policies and their
@@ -94,6 +97,10 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
   };
 
   const report = options.onOversize ?? logOversize;
+  /** Per surface: the paths of the values above the cap this connection was not sent. A write to
+   * one is refused `stale` (its writer never saw the value it would replace), and when the surface
+   * opens with one it is read-only there. */
+  const withheld = new Map<string, Set<string>>();
   /** Whether a value may go on the wire: reported above the warning, false above the cap. */
   const fits = (surfaceId: string, path: string, value: unknown, by?: string): boolean => {
     const bytes = valueBytes(value);
@@ -112,7 +119,20 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
     const form = formOf(object);
     const surfaceId = object.id;
     shown.add(surfaceId);
-    const writable = (field: string) => hub.canWrite(clientId, object, field);
+    let model = surfaceDataModel(form, object);
+    // a value above the cap is left out (and reported), not sent in a frame that cannot arrive
+    const paths = [...Object.keys(form.fields), ...Object.keys(form.data?.(object) ?? {})].map(
+      (p) => (p.startsWith("/") ? p : `/${p}`),
+    );
+    const held = new Set<string>();
+    for (const path of paths) {
+      if (fits(surfaceId, path, getPath(model, path))) continue;
+      model = setPath(model, path, undefined);
+      held.add(path);
+    }
+    withheld.set(surfaceId, held);
+    const writable = (field: string) =>
+      hub.canWrite(clientId, object, field) && !held.has(pathOf(form, field) ?? "");
     const readOnly = new Set(
       Object.entries(form.fields)
         .filter(([, field]) => !writable(field))
@@ -130,20 +150,31 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
     }
     const components = markReadOnly(form.components(object), readOnly);
     send({ version, updateComponents: { surfaceId, components } });
-    let model = surfaceDataModel(form, object);
-    // a value above the cap is left out (and reported), not sent in a frame that cannot arrive
-    const paths = [...Object.keys(form.fields), ...Object.keys(form.data?.(object) ?? {})];
-    for (const path of paths.map((p) => (p.startsWith("/") ? p : `/${p}`))) {
-      if (!fits(surfaceId, path, getPath(model, path))) model = setPath(model, path, undefined);
-    }
     for (const [event, status] of Object.entries(runs.get(surfaceId) ?? {})) {
       model = setPath(model, actionStatusPath(event), status);
     }
-    send({ version, updateDataModel: { surfaceId, path: "/", value: model } });
+    if (valueBytes(model) <= WIRE_MAX_BYTES) {
+      send({ version, updateDataModel: { surfaceId, path: "/", value: model } });
+      return;
+    }
+    // each value fits, but not all of them in one frame: the rest first, then one frame each
+    let rest = model;
+    const parts: [string, unknown][] = [];
+    for (const path of paths) {
+      const value = getPath(model, path);
+      if (value === undefined) continue;
+      parts.push([path, value]);
+      rest = setPath(rest, path, undefined);
+    }
+    send({ version, updateDataModel: { surfaceId, path: "/", value: rest } });
+    for (const [path, value] of parts) {
+      send({ version, updateDataModel: { surfaceId, path, value } });
+    }
   };
 
   const close = (surfaceId: string) => {
     runs.delete(surfaceId);
+    withheld.delete(surfaceId);
     if (shown.delete(surfaceId)) send({ version, deleteSurface: { surfaceId } });
   };
 
@@ -160,8 +191,14 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
       if (!shown.has(event.id)) return open(object);
       const surfaceId = event.id;
       const path = pathOf(formOf(object), event.field);
-      if (path && !fits(surfaceId, path, event.value, event.by)) return;
-      if (path) send({ version, updateDataModel: { surfaceId, path, value: event.value } });
+      if (path) {
+        const held = withheld.get(surfaceId) ?? new Set<string>();
+        withheld.set(surfaceId, held);
+        if (fits(surfaceId, path, event.value, event.by)) {
+          held.delete(path);
+          send({ version, updateDataModel: { surfaceId, path, value: event.value } });
+        } else held.add(path);
+      }
       // The write's own number: by delivery time, a derived write may have moved the version on.
       send({ version, updateDataModel: { surfaceId, path: VERSION_PATH, value: event.seq } });
     } else if (event.kind === "removed") {
@@ -200,6 +237,10 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
     const field = fieldAt(formOf(object), args.path);
     if (!field) {
       return respond(id, { accepted: false, refusal: "not-writable", detail: args.path });
+    }
+    if (withheld.get(c.surfaceId)?.has(pathOf(formOf(object), field) ?? "")) {
+      const detail = `${args.path} holds a value above the wire's cap, never sent here`;
+      return respond(id, { accepted: false, refusal: "stale", detail });
     }
     const bytes = valueBytes(args.value);
     if (!fits(c.surfaceId, args.path, args.value, clientId)) {
@@ -310,6 +351,7 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
       );
       shown.clear();
       runs.clear();
+      withheld.clear();
       for (const object of hub.list()) {
         if (hub.canSee(clientId, object)) open(object, known.has(object.id));
       }

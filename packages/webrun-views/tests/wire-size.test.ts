@@ -177,3 +177,92 @@ describe("an app's value above the cap", () => {
     expect(reports).toMatchObject([{ surfaceId: "doc", path: "/body", refused: true }]);
   });
 });
+
+describe("a value withheld from a client (gate pass 1 of statewalker/webrun-views#32)", () => {
+  class Versioned extends ViewObject {
+    override type = "Versioned";
+    constructor(id: string, body = "v1") {
+      super(id);
+      this.addField("body", { title: "Body", type: "string" }, body, "versioned");
+      this.addField("title", { title: "Title", type: "string" }, "", "versioned");
+    }
+  }
+  const VersionedType = defineViewType<Versioned>({
+    type: "Versioned",
+    create: (id) => new Versioned(id),
+    a2ui: {
+      fields: { "/body": "body", "/title": "title" },
+      components: (d) => [
+        ui.card("root", "col"),
+        ui.column("col", ["body", "title"]),
+        ui.textField("body", "/body", "Body", d.fields.body?.schema ?? {}),
+        ui.textField("title", "/title", "Title", d.fields.title?.schema ?? {}),
+      ],
+    },
+  });
+  function versioned(body?: string) {
+    const hub = new ViewHub({ Versioned: VersionedType });
+    hub.publish(new Versioned("doc", body));
+    const net = new Network();
+    const reports: OversizeReport[] = [];
+    const link = net.link();
+    serve(hub, link.server, { onOversize: (r) => reports.push(r) });
+    const client = new ClientStub("a");
+    client.connect(link.client);
+    return { hub, net, client, reports };
+  }
+
+  it("is read-only for it when the surface opens: a write over it is refused, the value kept", async () => {
+    const big = sized(WIRE_MAX_BYTES + 10);
+    const { hub, net, client } = versioned(big);
+    await net.flush();
+    expect(client.surface("doc")?.profile?.policies?.["/body"]).toBeUndefined();
+    const outcome = client.write("doc", "/body", "typed");
+    await net.flush();
+    expect(await outcome).toMatchObject({ accepted: false });
+    expect(hub.get("doc")?.value("body")).toBe(big);
+  });
+
+  it("an app's value skipped on a change: the version still moves on, and a write over it is refused stale", async () => {
+    const { hub, net, client } = versioned();
+    await net.flush();
+    const big = sized(WIRE_MAX_BYTES + 10);
+    hub.write({ id: "doc", field: "body", value: big, by: "app" });
+    await net.flush();
+    // the other fields stay writable: the client learnt the new version
+    const title = client.write("doc", "/title", "t");
+    await net.flush();
+    expect(await title).toMatchObject({ accepted: true });
+    const body = client.write("doc", "/body", "v1 edited");
+    await net.flush();
+    expect(await body).toMatchObject({ accepted: false, refusal: "stale" });
+    expect(hub.get("doc")?.value("body")).toBe(big);
+    // a later value that fits is sent again, and writable again
+    hub.write({ id: "doc", field: "body", value: "small", by: "app" });
+    await net.flush();
+    expect(client.model("doc").body).toBe("small");
+    const again = client.write("doc", "/body", "small edited");
+    await net.flush();
+    expect(await again).toMatchObject({ accepted: true });
+  });
+
+  it("a surface whose values fit one by one but not together opens in frames that each fit", async () => {
+    const hub = new ViewHub({ Doc: DocType });
+    const doc = new Doc("doc", sized(600 * 1024));
+    hub.publish(doc);
+    hub.write({ id: "doc", field: "title", value: sized(600 * 1024), by: "app" });
+    const net = new Network();
+    const link = net.link();
+    const sizes: number[] = [];
+    serve(hub, link.server, {
+      onOversize: () => {},
+      onFrame: (dir, frame) => dir === "out" && sizes.push(valueBytes(frame)),
+    });
+    const client = new ClientStub("a");
+    client.connect(link.client);
+    await net.flush();
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(WIRE_MAX_BYTES + 1024);
+    expect((client.model("doc").body as string).length).toBe(600 * 1024 - 2);
+    expect((client.model("doc").title as string).length).toBe(600 * 1024 - 2);
+  });
+});

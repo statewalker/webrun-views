@@ -3,7 +3,7 @@
 import { NodeResolver, type SurfaceModel } from "@a2ui/web_core";
 import type { ClientStub } from "@statewalker/webrun-views";
 import { CircleAlertIcon, XIcon } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { createRegistry } from "./components.js";
 import type { FileFunctions } from "./files.js";
 import { SurfaceMirror } from "./mirror.js";
@@ -47,11 +47,14 @@ export function useSurfaceMirror(
   return mirror;
 }
 
-/** The surfaces a mirror shows, re-rendered when one is created or deleted. */
+/** The surfaces a mirror shows, re-rendered when one is created or deleted (never on a write's
+ * or a run's outcome, nor a transfer: those re-render only what shows them, statewalker/webrun-views#25). */
 function useSurfaceIds(mirror: SurfaceMirror | undefined): string[] {
   const [, setN] = useState(0);
   useEffect(() => {
-    const off = mirror?.onChange(() => setN((x) => x + 1));
+    const off = mirror?.onChange((_id, change) => {
+      if (change === "created" || change === "deleted") setN((x) => x + 1);
+    });
     // A change between the render and this subscription would be lost: read again once.
     setN((x) => x + 1);
     return off;
@@ -124,8 +127,13 @@ function SurfaceView({ mirror, surface }: { mirror: SurfaceMirror; surface: Surf
   useEffect(() => () => resolver.dispose(), [resolver]);
   const root = useSignal(resolver.rootNode);
   const { client, registry } = mirror;
+  // one value per surface: a new object would re-render every component that reads it
+  const ctx = useMemo(
+    () => ({ mirror, client, surfaceId: surface.id, registry }),
+    [mirror, client, surface.id, registry],
+  );
   return (
-    <SurfaceCtx.Provider value={{ mirror, client, surfaceId: surface.id, registry }}>
+    <SurfaceCtx.Provider value={ctx}>
       <section className="flex min-w-0 flex-col gap-3" data-surface={surface.id}>
         {root ? <RootNode node={root} /> : null}
         <Refusal mirror={mirror} surfaceId={surface.id} />

@@ -77,13 +77,29 @@ function unwrap(v: unknown): unknown {
   return v;
 }
 
-/** Re-renders when a write or a run through the surface's mirror settles. */
+/** Re-renders when a write or a run through the surface's mirror settles (`mirror.runOutcome`,
+ * `mirror.refusal`). A component that reads them needs it: the surface itself does not re-render
+ * on an outcome (statewalker/webrun-views#25). */
 export function useOutcomes(mirror: SurfaceMirror | undefined, surfaceId: string): void {
   const [, setN] = useState(0);
   useEffect(
     () =>
       mirror?.onChange((id, change) => {
         if (id === surfaceId && change === "outcome") setN((x) => x + 1);
+      }),
+    [mirror, surfaceId],
+  );
+}
+
+/** Re-renders on the surface's file transfers through its mirror (`mirror.transfers`,
+ * `mirror.preview`). A component that reads them needs it: the surface itself does not re-render
+ * on a transfer (statewalker/webrun-views#25). */
+export function useTransfers(mirror: SurfaceMirror | undefined, surfaceId: string): void {
+  const [, setN] = useState(0);
+  useEffect(
+    () =>
+      mirror?.onChange((id, change) => {
+        if (id === surfaceId && change === "transfer") setN((x) => x + 1);
       }),
     [mirror, surfaceId],
   );

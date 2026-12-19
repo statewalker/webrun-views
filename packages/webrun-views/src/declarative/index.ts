@@ -85,6 +85,10 @@ export interface DeclarativeActionContext<C> {
   /** The client id that ran it ("app" for an autosave). */
   by: string;
   context: C;
+  /** Publishes what the action changed in `object` so far, while it still runs (`busy`, a
+   * partial result): every subscriber gets it now, not when the action ends. Compare-and-set as
+   * the end's writes are; once the action has ended it writes nothing. */
+  flush(): Promise<void>;
 }
 
 export interface DeclarativeType<C> {
@@ -322,6 +326,21 @@ export class DeclarativeViews<C> {
           });
   }
 
+  /** An action's `flush`: writes what changed in `view` since `before`, and returns what the
+   * object holds now for the next one to compare with (a key someone else wrote meanwhile keeps
+   * the value the action started from, so the end does not write over it either). */
+  #flushed(view: ViewCopy, before: ViewCopy, by: string): ViewCopy {
+    this.#sync(view, before, by);
+    const object = this.hub.get(view.id);
+    const next = structuredClone(before);
+    if (!object) return next;
+    for (const part of ["data", "fields"] as const)
+      for (const [field, value] of Object.entries(view[part]))
+        if (same(object.fields[field]?.value ?? null, value ?? null))
+          next[part][field] = structuredClone(value);
+    return next;
+  }
+
   #actions(type: DeclarativeType<C>): string[] {
     const own = [...Object.keys(type.actions ?? {}), "close"];
     return type.autosave ? [...new Set([...own, KEEP_MINE, TAKE_THEIRS])] : own;
@@ -379,9 +398,18 @@ export class DeclarativeViews<C> {
     const edits = this.#edits.get(object.id);
     const covered = edits?.n ?? 0;
     const view = this.#copy(object);
-    const before = structuredClone(view);
+    let before = structuredClone(view);
     const context = this.#o.actionContext?.(by) ?? this.#o.context;
-    await run({ object: view, input, by, context });
+    let running = true;
+    const flush = async () => {
+      if (!running || this.hub.get(object.id) !== object) return;
+      before = this.#flushed(view, before, by);
+    };
+    try {
+      await run({ object: view, input, by, context, flush });
+    } finally {
+      running = false;
+    }
     const saving = action === type.autosave;
     if (edits && saving && covered > edits.saved) {
       edits.saved = covered;

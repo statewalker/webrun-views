@@ -157,6 +157,11 @@ const saved = views.snapshot(); // [{ id: "a", type: "editor", params, fields: {
   are compare-and-set: a key lands only if the object still holds the value the action or reload
   started from, so a subscriber's write made while it ran stands. Every action reloads the object
   after it runs; "close" is every object's action.
+- An action publishes while it runs with `await flush()`: what it changed so far (`busy`, a
+  partial result) reaches every subscriber now, compare-and-set like the end's writes. A long
+  run (an agent's turn) streams this way: throttled writes (about every 100 ms) of a small value
+  at its own path (`current`), never the growing list itself, which is written once at the end.
+  After the action ends, a kept `flush` writes nothing.
 - `C` is the host's context (`context`, or `actionContext(by)` per run). Nothing of the host is
   known here.
 - `readOnly(clientId)`: subscribers that write no field and run no action.
@@ -627,7 +632,8 @@ The DOM-free binding of a widget to a continuous field (see "Continuous binding"
   `subscribeSnapshot`.
 - `DeclarativeType` — a type as data: `fields`, `data`, `load`, `components`, `actions`,
   `watches`, `autosave`.
-- `DeclarativeActionContext` — what an action gets: `object`, `input`, `by`, `context`.
+- `DeclarativeActionContext` — what an action gets: `object`, `input`, `by`, `context`, and
+  `flush()`, which publishes what it changed so far while it still runs.
 - `ViewCopy`, `ViewRef`, `DeclarativeSnapshot` — the copy `load` and actions work on, how to open
   an object, and what brings the objects back.
 - `connectionViewId`, `connectionViewOf` — a connection view's id (`<object>@<client>`), and the

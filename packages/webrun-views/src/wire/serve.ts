@@ -14,6 +14,14 @@
 //   action → hub.run → updateDataModel /meta/actions/<event> (while the surface is shown) and
 //            agentFunctionResponse to its actionId, both to this connection only
 //
+// Size (ADR surface-data-and-editor-races, decision 2; `size.ts`): a value above WIRE_WARN_BYTES
+// goes with a warning; above WIRE_MAX_BYTES, a client's write or run is refused `too-large` to it,
+// and an app's value is not sent (its version still is). Each is reported to `onOversize`. A value
+// withheld from a connection is read-only there when its surface opens, and a write to it is
+// refused `stale`: the writer never saw what it would replace. A surface whose values fit one by
+// one but not in one frame opens in a frame per value, its version last. A value is a top-level
+// entry of the data model; a field inside a withheld one, or holding one, is withheld with it.
+//
 // Access, per connection (its `hello.clientId`): a hidden object is never sent; the fields the
 // client may not write (`hub.canWrite`) are left out of its profile's policies and their
 // components are marked read-only. Both are decided when the surface opens.
@@ -28,7 +36,7 @@ import {
   surfaceDataModel,
   surfaceMetadata,
 } from "../a2ui/form.js";
-import { setPath } from "../a2ui/paths.js";
+import { escapeKey, setPath } from "../a2ui/paths.js";
 import {
   A2UI_VERSION,
   type ActionFrame,
@@ -47,6 +55,14 @@ import {
 import type { Outcome, ViewHub, ViewHubEvent } from "../hub/view-hub.js";
 import type { JsonObject, ViewObject } from "../objects/view-object.js";
 import { onFrames, type Port, sendFrame } from "./port.js";
+import {
+  logOversize,
+  type OversizeReport,
+  tooLargeDetail,
+  valueBytes,
+  WIRE_MAX_BYTES,
+  WIRE_WARN_BYTES,
+} from "./size.js";
 
 export interface ServeOptions {
   /** The catalog the surfaces name (default: `VIEWS_CATALOG_ID`). */
@@ -57,6 +73,9 @@ export interface ServeOptions {
    * authenticated user's), so a client cannot take another's id. Default: the claimed id. A
    * result that is not a non-empty string refuses the connection: nothing more is served on it. */
   clientId?(claimed: string): string;
+  /** Each value above `WIRE_WARN_BYTES` this connection met, sent with a warning or refused
+   * (default: logged to the console, a refusal as an error). */
+  onOversize?(report: OversizeReport): void;
 }
 
 /** Serves `hub` over `port`, from the client's `hello` on; returns the function that stops. */
@@ -78,6 +97,28 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
     sendFrame(port, frame);
   };
 
+  const report = options.onOversize ?? logOversize;
+  /** Per surface: the paths of the values above the cap this connection was not sent. A write to
+   * one is refused `stale` (its writer never saw the value it would replace), and when the surface
+   * opens with one it is read-only there. */
+  const withheld = new Map<string, Set<string>>();
+  /** Whether a path's value was not sent whole here: it, a value it lies in, or one inside it is
+   * withheld. */
+  const isHeld = (surfaceId: string, path: string): boolean => {
+    for (const p of withheld.get(surfaceId) ?? []) {
+      if (path === p || path.startsWith(`${p}/`) || p.startsWith(`${path}/`)) return true;
+    }
+    return false;
+  };
+  /** Whether a value may go on the wire: reported above the warning, false above the cap. */
+  const fits = (surfaceId: string, path: string, value: unknown, by?: string): boolean => {
+    const bytes = valueBytes(value);
+    if (bytes <= WIRE_WARN_BYTES) return true;
+    const refused = bytes > WIRE_MAX_BYTES;
+    report({ surfaceId, path, bytes, refused, ...(by ? { by } : {}) });
+    return !refused;
+  };
+
   const formOf = (object: ViewObject): A2uiForm =>
     hub.types[object.type]?.a2ui ?? genericFormFor(object);
 
@@ -87,7 +128,20 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
     const form = formOf(object);
     const surfaceId = object.id;
     shown.add(surfaceId);
-    const writable = (field: string) => hub.canWrite(clientId, object, field);
+    // the values are the model's top-level entries (a field's path may lie inside one); a value
+    // above the cap is left out (and reported), not sent in a frame that cannot arrive
+    // a fresh object: its own top-level entries can be left out
+    const model = surfaceDataModel(form, object);
+    const keys = Object.keys(model).filter((k) => k !== "meta");
+    const held = new Set<string>();
+    for (const key of keys) {
+      if (fits(surfaceId, `/${escapeKey(key)}`, model[key])) continue;
+      delete model[key];
+      held.add(`/${escapeKey(key)}`);
+    }
+    withheld.set(surfaceId, held);
+    const writable = (field: string) =>
+      hub.canWrite(clientId, object, field) && !isHeld(surfaceId, pathOf(form, field) ?? "");
     const readOnly = new Set(
       Object.entries(form.fields)
         .filter(([, field]) => !writable(field))
@@ -105,15 +159,29 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
     }
     const components = markReadOnly(form.components(object), readOnly);
     send({ version, updateComponents: { surfaceId, components } });
-    let model = surfaceDataModel(form, object);
+    let shownModel: JsonObject = model;
     for (const [event, status] of Object.entries(runs.get(surfaceId) ?? {})) {
-      model = setPath(model, actionStatusPath(event), status);
+      shownModel = setPath(shownModel, actionStatusPath(event), status);
     }
-    send({ version, updateDataModel: { surfaceId, path: "/", value: model } });
+    if (valueBytes(shownModel) <= WIRE_MAX_BYTES) {
+      send({ version, updateDataModel: { surfaceId, path: "/", value: shownModel } });
+      return;
+    }
+    // each value fits, but not all of them in one frame: the rest without the version first, then
+    // one frame per value, and the version last, so no write is based on it before every value
+    // arrived
+    const { meta = {}, ...values } = shownModel as { meta?: JsonObject } & JsonObject;
+    const { version: seen, ...rest } = meta as JsonObject;
+    send({ version, updateDataModel: { surfaceId, path: "/", value: { meta: rest } } });
+    for (const [key, value] of Object.entries(values)) {
+      send({ version, updateDataModel: { surfaceId, path: `/${escapeKey(key)}`, value } });
+    }
+    send({ version, updateDataModel: { surfaceId, path: VERSION_PATH, value: seen ?? null } });
   };
 
   const close = (surfaceId: string) => {
     runs.delete(surfaceId);
+    withheld.delete(surfaceId);
     if (shown.delete(surfaceId)) send({ version, deleteSurface: { surfaceId } });
   };
 
@@ -130,7 +198,15 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
       if (!shown.has(event.id)) return open(object);
       const surfaceId = event.id;
       const path = pathOf(formOf(object), event.field);
-      if (path) send({ version, updateDataModel: { surfaceId, path, value: event.value } });
+      if (path) {
+        const held = withheld.get(surfaceId) ?? new Set<string>();
+        withheld.set(surfaceId, held);
+        if (fits(surfaceId, path, event.value, event.by)) {
+          // a value that fits replaces what was held at its path and below it
+          for (const p of held) if (p === path || p.startsWith(`${path}/`)) held.delete(p);
+          send({ version, updateDataModel: { surfaceId, path, value: event.value } });
+        } else held.add(path);
+      }
       // The write's own number: by delivery time, a derived write may have moved the version on.
       send({ version, updateDataModel: { surfaceId, path: VERSION_PATH, value: event.seq } });
     } else if (event.kind === "removed") {
@@ -170,6 +246,18 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
     if (!field) {
       return respond(id, { accepted: false, refusal: "not-writable", detail: args.path });
     }
+    if (isHeld(c.surfaceId, pathOf(formOf(object), field) ?? "")) {
+      const detail = `${args.path} holds a value above the wire's cap, never sent here`;
+      return respond(id, { accepted: false, refusal: "stale", detail });
+    }
+    const bytes = valueBytes(args.value);
+    if (!fits(c.surfaceId, args.path, args.value, clientId)) {
+      return respond(id, {
+        accepted: false,
+        refusal: "too-large",
+        detail: tooLargeDetail(args.path, bytes),
+      });
+    }
     const callId = parseCallId(id);
     const before = hub.seq;
     let outcome: Outcome;
@@ -205,7 +293,11 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
     const name =
       object && shown.has(a.surfaceId) ? actionFor(formOf(object), object, a.name) : undefined;
     let outcome: Outcome;
-    if (!name) outcome = { accepted: false, refusal: "gone", detail: `no action ${a.name}` };
+    const statusPath = actionStatusPath(a.name);
+    if (name && !fits(a.surfaceId, statusPath, a.context ?? {}, clientId)) {
+      const detail = tooLargeDetail(statusPath, valueBytes(a.context ?? {}));
+      outcome = { accepted: false, refusal: "too-large", detail };
+    } else if (!name) outcome = { accepted: false, refusal: "gone", detail: `no action ${a.name}` };
     else {
       const runId = typeof actionId === "string" ? parseCallId(actionId) : undefined;
       try {
@@ -267,6 +359,7 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
       );
       shown.clear();
       runs.clear();
+      withheld.clear();
       for (const object of hub.list()) {
         if (hub.canSee(clientId, object)) open(object, known.has(object.id));
       }

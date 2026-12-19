@@ -284,7 +284,8 @@ const outcome = await client.write("form", "/name", "Zurich");
 - Refusals: `gone` (no such object, or a surface this connection does not show), `not-writable`
   (the path is not a field's own path), `invalid` (the value does not fit the field's schema, or
   the call is not a `setData` with a path and a value), `stale` (a versioned field changed by
-  someone else since the writer's `base`).
+  someone else since the writer's `base`), `too-large` (the value is above the wire's cap; see
+  "Size on the wire").
 - **Versioned** fields: the first write against a version wins. The client stub sends the
   version it shows (at the profile's `versionPath`, `/meta/version`) as `base`; the hub refuses
   the write `stale` when someone else (another client, or another session of the same client)
@@ -528,6 +529,27 @@ adapter that rewrites frames between a port and a stub (a relay, a recorder) use
 rather than its own `JSON.stringify`. The frames are A2UI 1.0's (`ServerFrame`, `ActionFrame`)
 plus the profile's `hello` and `setData` calls (`ClientFrame`).
 
+## Size on the wire
+
+Values travel whole, so large or binary content goes **by reference**: a `uri` the app serves
+(the platform's content route), never the bytes in the data model (ADR
+surface-data-and-editor-races, decision 2). The stubs guard it, measuring each value as its JSON
+text in UTF-8 bytes (`valueBytes`):
+
+- above `WIRE_WARN_BYTES` (256 KiB) a value goes through, and the server stub reports it to
+  `onOversize` (by default a console warning);
+- above `WIRE_MAX_BYTES` (960 KiB, below the 1 MiB WebSocket frame of Cloudflare Workers) it never
+  goes on the wire. A client's write or run is refused `too-large` to its writer: by the client
+  stub before sending, and by the server stub when another client sends one. An app's value is
+  left out of the surface (not sent; the object's version still is), and the server stub reports
+  it (by default a console error), so the cap is never hit silently. A client never overwrites a
+  value it was not sent: when the surface opens with one, that field is read-only for it, and a
+  write to it is refused `stale` until a value that fits arrives.
+- a value is a top-level entry of a surface's data model (a field's path may lie inside one): a
+  field inside a withheld value, or holding one, is withheld with it. A surface whose values fit
+  one by one but not in one frame opens with a frame per value, and its version last, so no write
+  is based on it before every value arrived.
+
 ## Modules
 
 Every name the package exports, by module (`src/<module>`). `tests/readme.test.ts` fails when this
@@ -562,7 +584,7 @@ The authority over published view objects.
 - `ViewHubEvent` — a change: `published`, `field` (with its writer and `cause`), `removed`.
 - `FieldWrite`, `ActionRun` — a write of one field's whole value, a run of an action.
 - `Outcome`, `Refusal` — a write's or run's answer, and the refusal codes (`stale`, `invalid`,
-  `not-writable`, `gone`, `disabled`, `unhandled`).
+  `not-writable`, `gone`, `disabled`, `unhandled`, `too-large`).
 - `ActionHandler`, `ActionContext`, `ActionRefusal` — an action's handler, what it gets
   (`hub`, `object`, `input`, `by`), and how it refuses.
 - `AccessPolicy` — `canSee`, `canWrite`, `canRun`, asked per subscriber and per writer.
@@ -572,7 +594,8 @@ The authority over published view objects.
 The stubs and the frame codec.
 
 - `serve`, `ServeOptions` — the server stub over a port: `clientId` puts the server's own id in
-  place of the claimed one, `catalogId`, `onFrame` (every frame in and out, for logs).
+  place of the claimed one, `catalogId`, `onFrame` (every frame in and out, for logs),
+  `onOversize` (each value above the warning, sent or refused; default: the console).
 - `ClientStub`, `ClientStubOptions` — a subscriber's end: `connect`, `surfaceIds`, `surface`,
   `write`, `run`, `hasPending`, `serverModel`, `refusals`, `lastRun`, `onChange`.
 - `ClientSurface`, `ClientChange` — a surface as the client stub holds it, and what changed.
@@ -582,6 +605,9 @@ The stubs and the frame codec.
 - `ActionEvent` — an A2UI event to run on a surface.
 - `Port` — what the stubs talk over: `postMessage` and "message" events.
 - `frameText`, `parseFrameText`, `sendFrame`, `onFrames` — the frame codec (see "Frames").
+- `valueBytes`, `WIRE_WARN_BYTES`, `WIRE_MAX_BYTES`, `OversizeReport` — the size guard (see
+  "Size on the wire"): a value's JSON text in UTF-8 bytes, the warning (256 KiB) and the cap
+  (960 KiB), and what `onOversize` gets.
 
 ### `a2ui`
 

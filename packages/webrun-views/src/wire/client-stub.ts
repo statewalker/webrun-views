@@ -34,6 +34,7 @@ import {
 import type { Refusal } from "../hub/view-hub.js";
 import type { FieldPolicy, JsonObject } from "../objects/view-object.js";
 import { onFrames, type Port, sendFrame } from "./port.js";
+import { tooLargeDetail, valueBytes, WIRE_MAX_BYTES } from "./size.js";
 
 /** A surface as the client stub holds it. */
 export interface ClientSurface {
@@ -233,6 +234,16 @@ export class ClientStub {
    * `setData`; resolves with the server's answer. A write to a versioned path carries the version
    * shown here as its `base`. */
   write(surfaceId: string, path: string, value: unknown): Promise<WriteOutcome> {
+    const bytes = valueBytes(value);
+    if (bytes > WIRE_MAX_BYTES) {
+      // never sent: a frame above the transport's limit would not arrive, nor its answer
+      return new Promise((resolve) =>
+        this.settle(
+          { surfaceId, path, value: structuredClone(value), resolve },
+          { accepted: false, refusal: "too-large", detail: tooLargeDetail(path, bytes) },
+        ),
+      );
+    }
     const base = this.policy(surfaceId, path) === "versioned" ? this.version(surfaceId) : undefined;
     return new Promise((resolve) => {
       const p: Pending = {
@@ -263,6 +274,18 @@ export class ClientStub {
   /** Runs an A2UI event on a surface: sends it as an `action` with an actionId, shows it
    * `running` at `/meta/actions/<event>` here, and resolves with its outcome. */
   run(surfaceId: string, event: ActionEvent): Promise<RunOutcome> {
+    const bytes = valueBytes(event.context ?? {});
+    if (bytes > WIRE_MAX_BYTES) {
+      const path = actionStatusPath(event.name);
+      const refused = Promise.resolve<RunOutcome>({
+        accepted: false,
+        refusal: "too-large",
+        detail: tooLargeDetail(path, bytes),
+      });
+      this.lastRuns.set(runKey(surfaceId, event.name), refused);
+      this.changed(surfaceId, "action");
+      return refused;
+    }
     const actionId = `${this.session}-${this.nextWrite++}`;
     let resolve!: (outcome: RunOutcome) => void;
     const outcome = new Promise<RunOutcome>((r) => {

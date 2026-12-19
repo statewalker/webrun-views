@@ -139,7 +139,16 @@ function ResolvedNode({ node }: { node: ComponentNode }) {
   const { client, mirror, surfaceId } = ctx;
   const hints = (meta?.extensions?.[PROFILE_KEY] as Record<string, unknown> | undefined) ?? {};
   const readOnly = hints.readOnly === true;
-  const props = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, unwrap(v)]));
+  const props: Record<string, unknown> = Object.fromEntries(
+    Object.entries(raw).map(([k, v]) => [k, unwrap(v)]),
+  );
+  // web_core (0.18) evaluates a component's checks and drops the rules from its resolved props;
+  // components still get them as `checks`, as the surface states them (to mark a required field)
+  if (!("checks" in props)) {
+    const own = mirror.surface(surfaceId)?.componentsModel.get(node.componentId)?.properties;
+    const checks = own?.["@checks"] ?? own?.checks;
+    if (checks !== undefined) props.checks = checks;
+  }
   const binding = (prop: string): WritableBinding<unknown> | undefined => {
     const b = Object.hasOwn(raw, prop) ? raw[prop] : undefined;
     return b instanceof ResolvedBinding && isWritable(b) ? b : undefined;

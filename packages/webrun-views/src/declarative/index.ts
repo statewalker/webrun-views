@@ -279,15 +279,22 @@ export class DeclarativeViews<C> {
             this.#setConflict(object.id, false);
             await this.#act(object, type.autosave, {}, by);
           } else if (action === TAKE_THEIRS && type.autosave) {
-            // The typing is dropped, and the resource read again.
+            // The typing is dropped, and the resource read again; a load that fails keeps both
+            // the typing (unsaved) and the conflict.
             const edits = this.#edits.get(object.id);
+            const saved = edits?.saved ?? 0;
             if (edits) {
               clearTimeout(edits.timer);
               edits.saved = edits.n;
-              this.#snapshotChanged();
+            }
+            try {
+              await this.#reload(object.id, true);
+            } catch (e) {
+              if (edits) edits.saved = Math.min(saved, edits.saved);
+              throw e;
             }
             this.#setConflict(object.id, false);
-            await this.#reload(object.id, true);
+            this.#snapshotChanged();
           } else await this.#act(object, action, input, by);
           return undefined;
         }),
@@ -330,12 +337,14 @@ export class DeclarativeViews<C> {
     if (!type.autosave) return;
     const theirs = view.fields;
     const base = this.#loaded.get(id);
-    this.#loaded.set(id, structuredClone(theirs));
     const edits = this.#edits.get(id);
     if (saved || !edits || edits.n <= edits.saved) {
+      this.#loaded.set(id, structuredClone(theirs));
       if (saved) this.#setConflict(id, false);
       return;
     }
+    // The typing stays: what it was made over (`base`) stays too, so a snapshot taken now finds
+    // the conflict again on restore.
     view.fields = kept;
     const object = this.hub.get(id);
     const mine = object ? this.#copy(object).fields : kept;

@@ -249,6 +249,33 @@ describe("(c) an outside write while typing is unsaved is a conflict", () => {
     expect(woken.conflict()).toEqual([{ message: expect.any(String) }]);
   });
 
+  it("a snapshot taken during a conflict restores the conflict, not a save", async () => {
+    const { views } = await conflicted();
+    const snapshot: DeclarativeSnapshot = JSON.parse(JSON.stringify(views.snapshot()));
+    const woken = setup({ autosave: true, text: "theirs" });
+    await woken.views.restore(snapshot);
+    await pause(20);
+    expect(woken.disk.files.get("f")).toBe("theirs");
+    expect(woken.views.get("e")?.fields.text).toBe("mine");
+    expect(woken.conflict()).toEqual([{ message: expect.any(String) }]);
+  });
+
+  it("a takeTheirs whose load fails keeps the conflict and the typing unsaved", async () => {
+    const { disk, views, conflict, typeText } = await conflicted();
+    const failing = Promise.reject(new Error("io"));
+    failing.catch(() => {});
+    disk.hold = failing; // the next load throws
+    // The hub passes the action's failure on (a connection gets it as a refusal).
+    await expect(views.hub.run({ id: "e", action: "takeTheirs", by: "tab" })).rejects.toThrow("io");
+    disk.hold = undefined;
+    expect(views.get("e")?.fields.text).toBe("mine");
+    expect(conflict()).toEqual([{ message: expect.any(String) }]);
+    expect(views.snapshot()[0]).toMatchObject({ unsaved: true });
+    typeText("mine!");
+    await pause(20);
+    expect(disk.files.get("f")).toBe("theirs");
+  });
+
   it("a restored draft whose file did not change is saved as before", async () => {
     const { views, typeText } = setup({ autosave: true });
     await views.open({ id: "e", type: "ed" });

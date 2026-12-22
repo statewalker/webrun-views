@@ -1,5 +1,35 @@
 # @statewalker/webrun-views
 
+## 0.4.0
+
+### Minor Changes
+
+- 82b35b2: Declarative views: an action can publish while it runs with `await flush()` (on `DeclarativeActionContext`), so `busy` and partial output reach every subscriber before it ends; the writes are compare-and-set, as the end's are, and a flush kept past the action's end writes nothing (statewalker/statewalker-root#908).
+- 8a63cff: Declarative views: connection views, per-connection state of a shared object (the window a tab scrolls of a long list). A view opened with `of` and `client` (its id `connectionViewId(of, client)`) is seen, written and run only by that connection, reloads after every change of its object, goes with the object and with `disconnected(client)`, and is never in the snapshot; `connectionViewOf(id)` names its object and client. The README documents the window-plus-scroll convention for long lists, with its cap of 1000 rows per window (statewalker/statewalker-root#909).
+- 338156e: Declarative views no longer lose editor text silently (statewalker-root#906). The app's writes
+  are compare-and-set: a reload's or an action's value of a key lands only if the object still
+  holds the value it started from, so a subscriber's write made meanwhile stands. When a reload
+  finds an autosave object's resource changed while typing is unsaved, autosave stops and the
+  object shows a conflict at `/conflict` (drawn by the new `conflictBanner`), settled by its
+  `keepMine` or `takeTheirs` action; a restored draft whose resource changed while asleep is a
+  conflict too (the snapshot keeps what the typing was made over, as `base`).
+- 5490ec7: A submit is no longer refused `stale` because someone typed in the form. Only changes to
+  `versioned` fields (and a republish, or an action handler's writes) since the writer's base make
+  a write or a run stale; edits of `draft` and `continuous` fields merge per field, the last writer
+  winning, so another member's typing, or the same member's second tab, no longer conflicts. The
+  change log records each write's field policy, and the snapshot keeps each object's last
+  conflicting change, so drafts evicted from the log no longer make an old base stale. Snapshot
+  entries written before this version count as conflicts, conservatively.
+- 2108d19: A size guard on the wire (statewalker/statewalker-root#907). The stubs measure each value as its JSON text in UTF-8 bytes (`valueBytes`).
+  
+  - Above `WIRE_WARN_BYTES` (256 KiB) a value goes through, and the server stub reports it to `ServeOptions.onOversize` (by default as a console warning).
+  - Above `WIRE_MAX_BYTES` (960 KiB, below the 1 MiB WebSocket frame of Cloudflare Workers) a value never goes on the wire. A client's write or run is refused with the new refusal `too-large`, which reaches its writer: the client stub refuses before sending, and the server stub refuses when another client sends one. An app's value is left out of the surface and reported.
+
+### Patch Changes
+
+- 0c2db2f: README rewritten from the code: what the package is and when to use it, an example the tests compile and run, and every public module with every name it exports.
+- ff19cac: On `@a2ui/web_core` 0.18 (from 0.15), still A2UI 1.0 (statewalker/statewalker-root#923). A component's `props.checks` still holds its check rules as the surface states them, though web_core 0.18 drops them from the props it resolves, so a required field keeps its `*`.
+
 ## 0.3.0
 
 ### Minor Changes

@@ -170,15 +170,22 @@ const saved = views.snapshot(); // [{ id: "a", type: "editor", params, fields: {
   resource changed under typing not yet saved, autosave stops and the object shows a conflict
   (`/conflict`, drawn by `conflictBanner`): `keepMine` saves the typing over the change,
   `takeTheirs` drops it. "close" during a conflict saves nothing.
+- `continuous: ["camera"]` names the fields subscribers write many times a second (a map's center
+  and zoom, a slider while it is dragged), each one value at `/<name>`. They are in `view.fields`
+  beside the drafts, but they are no typing: the client keeps one write of each in flight and
+  sends only the newest after it, and no write of one starts an autosave or makes a conflict. A
+  value that is one connection's own, as what it looks at, belongs in its connection view (see
+  below).
 - `resourceChanged(uri)` reloads the objects whose `watches` match; `prune()` removes the objects
   whose type is gone; `snapshot()` / `restore()` keep the refs and the subscriber fields, and each
-  object reloads its data when reopened. An `autosave` object keeps its fields only while they
+  object reloads its data when reopened. An `autosave` object keeps its drafts only while they
   hold unsaved typing (then autosaved after the restore, or a conflict when the resource changed
   while asleep): saved fields are read again by `load`, so a write to the resource made meanwhile
   stays.
 - `subscribeSnapshot(listener)` calls `listener` whenever what `snapshot()` returns may have
   changed, a save that covered typing included (it changes no field): a host that stores the
-  snapshot to survive a sleep stores it there, not on the hub's events alone.
+  snapshot to survive a sleep stores it there, not on the hub's events alone. A change of a
+  connection view, which no snapshot holds, calls nobody.
 
 ## Long lists and per-connection state
 

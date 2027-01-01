@@ -74,7 +74,7 @@ export interface ViewCopy {
   readonly client?: string;
   /** Shown, written by the app only (`DeclarativeType.data` names the keys). */
   data: Json;
-  /** Written by subscribers too (`DeclarativeType.fields` names the keys). */
+  /** Written by subscribers too (`DeclarativeType.fields` and `continuous` name the keys). */
   fields: Json;
 }
 
@@ -95,6 +95,10 @@ export interface DeclarativeType<C> {
   type: string;
   /** The fields subscribers may write (drafts: the last writer wins), each at `/<name>`. */
   fields?: readonly string[];
+  /** Fields subscribers write many times a second (a map's center and zoom), each one value at
+   * `/<name>`. In `view.fields` beside the others, but no typing: the client keeps one write in
+   * flight and sends only the newest after it, and no write starts an autosave or a conflict. */
+  continuous?: readonly string[];
   /** The values only the app writes, each at `/<name>`. */
   data: readonly string[];
   /** Fills `data` (and field defaults) from `params`: on open, on restore, after each action,
@@ -122,7 +126,7 @@ export interface DeclarativeViewsOptions<C> {
   autosaveMs?: number;
 }
 
-/** What brings the objects back. An `autosave` object keeps its fields only while they hold
+/** What brings the objects back. An `autosave` object keeps its drafts only while they hold
  * typing not yet saved (`unsaved`): saved ones are read again by `load`, so a write made to the
  * resource meanwhile is not overwritten. */
 export type DeclarativeSnapshot = (ViewRef & {
@@ -183,6 +187,13 @@ class DeclaredObject extends ViewObject {
 }
 
 const APP = "app";
+/** The names subscribers may write. */
+const written = (type?: Pick<DeclarativeType<never>, "fields" | "continuous">) => [
+  ...(type?.fields ?? []),
+  ...(type?.continuous ?? []),
+];
+const pick = (values: Json, keys: readonly string[] = []): Json =>
+  Object.fromEntries(keys.filter((k) => k in values).map((k) => [k, values[k]]));
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Declarative view types run on a ViewHub (serve `hub` to connections as usual). */
@@ -224,12 +235,12 @@ export class DeclarativeViews<C> {
         canSee: mine,
         canWrite: (clientId, object, field) =>
           clientId === APP ||
-          (!readOnly(clientId) && !!options.types(object.type)?.fields?.includes(field)),
+          (!readOnly(clientId) && written(options.types(object.type)).includes(field)),
         canRun: (clientId) => !readOnly(clientId),
       },
     });
     this.hub.subscribe((event) => {
-      if (event.kind === "field" && event.by !== APP) this.#edited(event.id);
+      if (event.kind === "field" && event.by !== APP) this.#edited(event.id, event.field);
       if (event.kind === "field") this.#baseChanged(event.id);
       if (event.kind === "removed") {
         clearTimeout(this.#edits.get(event.id)?.timer);
@@ -244,7 +255,10 @@ export class DeclarativeViews<C> {
   #form(type: DeclarativeType<C>): A2uiForm<ViewObject> {
     let form = this.#forms.get(type);
     if (!form) {
-      const keys = [...(type.fields ?? []), ...type.data];
+      const keys = [...written(type), ...type.data];
+      const twice = type.continuous?.find((k) => keys.indexOf(k) !== keys.lastIndexOf(k));
+      if (twice !== undefined)
+        throw new Error(`View type "${type.type}": "${twice}" is continuous and something else`);
       // The profile keeps the version and action statuses under /meta.
       if (keys.includes("meta")) throw new Error(`View type "${type.type}": "meta" is reserved`);
       if (type.autosave) {
@@ -263,7 +277,7 @@ export class DeclarativeViews<C> {
 
   #copy(o: ViewObject): ViewCopy {
     const type = this.#o.types(o.type);
-    const pick = (keys: readonly string[] = []) =>
+    const values = (keys: readonly string[] = []) =>
       Object.fromEntries(keys.map((k) => [k, structuredClone(o.fields[k]?.value ?? undefined)]));
     const connection = (o as DeclaredObject).connection;
     return {
@@ -271,8 +285,8 @@ export class DeclarativeViews<C> {
       type: o.type,
       params: (o as DeclaredObject).params ?? {},
       ...(connection ? { of: connection.of, client: connection.client } : {}),
-      data: pick(type?.data),
-      fields: pick(type?.fields),
+      data: values(type?.data),
+      fields: values(written(type)),
     };
   }
 
@@ -431,7 +445,8 @@ export class DeclarativeViews<C> {
    * object's own save (`saved`), what `load` read is the object's own write. */
   #loadedInto(id: string, type: DeclarativeType<C>, view: ViewCopy, kept: Json, saved: boolean) {
     if (!type.autosave) return;
-    const theirs = view.fields;
+    const theirs = pick(view.fields, type.fields);
+    const loaded = view.fields;
     const base = this.#loaded.get(id);
     const edits = this.#edits.get(id);
     if (saved || !edits || edits.n <= edits.saved) {
@@ -441,7 +456,7 @@ export class DeclarativeViews<C> {
     }
     // The typing stays: what it was made over (`base`) stays too, so a snapshot taken now finds
     // the conflict again on restore.
-    view.fields = kept;
+    view.fields = { ...loaded, ...pick(kept, type.fields) };
     const object = this.hub.get(id);
     const mine = object ? this.#copy(object).fields : kept;
     const changed = Object.keys(theirs).some(
@@ -468,10 +483,10 @@ export class DeclarativeViews<C> {
   }
 
   /** A subscriber wrote a field: an `autosave` object runs its action once typing pauses. */
-  #edited(id: string) {
+  #edited(id: string, field: string) {
     const object = this.hub.get(id);
-    const save = object && this.#o.types(object.type)?.autosave;
-    if (!object || !save) return;
+    const type = object && this.#o.types(object.type);
+    if (!type?.autosave || type.continuous?.includes(field)) return;
     const edits = this.#edits.get(id) ?? { n: 0, saved: 0 };
     this.#edits.set(id, edits);
     edits.n++;
@@ -508,6 +523,7 @@ export class DeclarativeViews<C> {
     if (this.hub.get(ref.id)) return ref.id;
     const type = this.#o.types(ref.type);
     if (!type) throw new Error(`No view type "${ref.type}"`);
+    this.#form(type); // a type with reserved or repeated names is refused here
     const connection =
       ref.of !== undefined || ref.client !== undefined
         ? { of: ref.of ?? "", client: ref.client ?? "" }
@@ -527,7 +543,7 @@ export class DeclarativeViews<C> {
       fields: { ...fields },
     };
     await type.load(view, this.#o.context);
-    const loaded = structuredClone(view.fields);
+    const loaded = structuredClone(pick(view.fields, type.fields));
     Object.assign(view.fields, fields); // restored drafts win over what load set
     if (this.hub.get(ref.id)) return ref.id; // opened meanwhile
     // Its object went while it loaded.
@@ -537,18 +553,20 @@ export class DeclarativeViews<C> {
     object.params = view.params;
     if (connection) object.connection = connection;
     for (const name of type.fields ?? []) object.declareField(name, view.fields[name], "draft");
+    for (const name of type.continuous ?? [])
+      object.declareField(name, view.fields[name], "continuous");
     for (const name of type.data) object.declareField(name, view.data[name], "continuous");
     if (type.autosave) object.declareField(CONFLICT, [], "continuous");
     for (const action of this.#actions(type)) object.declareAction(action);
     this.#bind(type);
     this.hub.publish(object);
     if (type.autosave) this.#loaded.set(ref.id, loaded);
+    const typed = Object.keys(pick(fields, type.fields));
     const changed =
-      !!base &&
-      Object.keys(fields).some((k) => !same(loaded[k], base[k]) && !same(loaded[k], fields[k]));
+      !!base && typed.some((k) => !same(loaded[k], base[k]) && !same(loaded[k], fields[k]));
     if (changed) this.#setConflict(ref.id, true);
     // Restored drafts are unsaved typing: autosaved, and kept by a reload until then.
-    if (Object.keys(fields).length) this.#edited(ref.id);
+    if (typed[0] !== undefined) this.#edited(ref.id, typed[0]);
     return ref.id;
   }
 
@@ -614,7 +632,11 @@ export class DeclarativeViews<C> {
    * the function that stops it. */
   subscribeSnapshot(listener: () => void): () => void {
     this.#snapshotListeners.add(listener);
-    const off = this.hub.subscribe(() => this.#call(listener));
+    const off = this.hub.subscribe((event) => {
+      // A connection view is in no snapshot: what its page scrolls or moves stores nothing.
+      if ((this.hub.get(event.id) as DeclaredObject | undefined)?.connection) return;
+      this.#call(listener);
+    });
     return () => {
       this.#snapshotListeners.delete(listener);
       off();
@@ -642,20 +664,23 @@ export class DeclarativeViews<C> {
       .filter((o) => !(o as DeclaredObject).connection)
       .map((o) => {
         const ref = { id: o.id, type: o.type, params: (o as DeclaredObject).params };
-        if (!this.#o.types(o.type)?.autosave) return { ...ref, fields: this.#copy(o).fields };
+        const type = this.#o.types(o.type);
+        const fields = this.#copy(o).fields;
+        if (!type?.autosave) return { ...ref, fields };
         const edits = this.#edits.get(o.id);
         const base = this.#loaded.get(o.id);
         return edits && edits.n > edits.saved
-          ? { ...ref, fields: this.#copy(o).fields, unsaved: true, ...(base ? { base } : {}) }
-          : { ...ref, fields: {} };
+          ? { ...ref, fields, unsaved: true, ...(base ? { base } : {}) }
+          : { ...ref, fields: pick(fields, type.continuous) };
       });
   }
 
   /** Opens every object of a snapshot; one that no longer loads is dropped. */
   async restore(snapshot: DeclarativeSnapshot): Promise<void> {
     for (const { fields, unsaved, base, ...ref } of snapshot) {
-      // An autosave object's fields come back only as unsaved typing; otherwise `load` wins.
-      const drafts = !this.#o.types(ref.type)?.autosave || unsaved ? fields : {};
+      // An autosave object's drafts come back only as unsaved typing; otherwise `load` wins.
+      const type = this.#o.types(ref.type);
+      const drafts = !type?.autosave || unsaved ? fields : pick(fields, type.continuous);
       await this.#open(ref, drafts, unsaved ? base : undefined).catch(() => {});
     }
   }
